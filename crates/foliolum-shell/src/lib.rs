@@ -67,7 +67,11 @@ fn ribbon(app: &mut DesignApp, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (i, tb) in TABS.iter().enumerate() {
-                    if ui.selectable_label(i == tab, egui::RichText::new(tb.name).strong()).clicked() {
+                    // White on the accent, as the brand asks: the light theme's selection text is
+                    // black, unreadable on Foliolum's red.
+                    let name = egui::RichText::new(tb.name).strong();
+                    let name = if i == tab { name.color(egui::Color32::WHITE) } else { name };
+                    if ui.selectable_label(i == tab, name).clicked() {
                         tab = i;
                     }
                 }

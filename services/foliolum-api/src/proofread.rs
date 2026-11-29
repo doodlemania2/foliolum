@@ -72,7 +72,9 @@ impl Relay {
             key: key.into(),
             model: model.into(),
             // Under the relay's own 85 s, so a slow answer ends here with a clear message.
-            http: reqwest::Client::builder().timeout(Duration::from_secs(80)).build().unwrap_or_default(),
+            // Well inside the dialog's own wait and Cloudflare's 100 s: a model that has not
+            // answered by then is stuck, and saying so beats a spinner.
+            http: reqwest::Client::builder().timeout(Duration::from_secs(45)).build().unwrap_or_default(),
         }
     }
 }

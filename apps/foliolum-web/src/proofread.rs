@@ -107,16 +107,31 @@ pub enum Want {
     Check(u64, String),
 }
 
+/// Seconds the dialog waits for an answer before it stops and says so. The server gives up on
+/// the proofreader sooner (45 s), so this only fires when its answer never arrives.
+pub const WAIT: f64 = 70.0;
+
 /// Review > Proofread's dialog.
 #[derive(Default)]
 pub struct Dialog {
     pub open: bool,
     pub busy: bool,
+    /// App time the check in progress was sent.
+    pub sent: f64,
     pub message: String,
     pub proof: Option<Proof>,
 }
 
 impl Dialog {
+    /// Gives up on a check that has waited longer than [`WAIT`] at app time `now`. A late answer
+    /// is still shown if it comes.
+    pub fn expire(&mut self, now: f64) {
+        if self.busy && now - self.sent > WAIT {
+            self.busy = false;
+            self.message = "The proofreader didn't answer. Try again in a minute.".into();
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, s: &mut Session) -> Option<Want> {
         if !self.open {
             return None;
@@ -237,6 +252,16 @@ mod tests {
         // Each was its own undo step.
         s.execute("edit.undo", &json!({})).unwrap_or_default();
         assert_eq!(text(&s, story), "Café opens Sunay. The coffee is \"free\".");
+    }
+
+    #[test]
+    fn a_check_that_never_answers_stops_waiting() {
+        let mut d = Dialog { busy: true, sent: 10.0, ..Default::default() };
+        d.expire(10.0 + WAIT - 1.0);
+        assert!(d.busy && d.message.is_empty());
+        d.expire(10.0 + WAIT + 1.0);
+        assert!(!d.busy);
+        assert!(d.message.contains("didn't answer"));
     }
 
     #[test]

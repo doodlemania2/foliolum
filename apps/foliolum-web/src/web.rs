@@ -95,10 +95,14 @@ pub fn start() {
                         app.session.prefs = prefs;
                     }
                     let prefs_sync = PrefsSync::new(stored);
+                    let brightness =
+                        prefs_store::brightness(local_storage().and_then(|s| s.get_item(prefs_store::BRIGHTNESS_KEY).ok().flatten()).as_deref());
+                    app.ui.brightness = brightness;
                     // An invite link in the address, and the sign-in kept from last time (#60).
                     crate::account_web::start(&cc.egui_ctx, &query());
                     Ok(Box::new(WebShell {
                         prefs_sync,
+                        brightness,
                         app,
                         inbox,
                         read_errors: Default::default(),
@@ -169,7 +173,7 @@ fn create_error_panel(document: &web_sys::Document) -> Result<(), wasm_bindgen::
     panel.set_attribute("aria-labelledby", ERROR_TITLE_ID)?;
     panel.set_attribute("aria-describedby", ERROR_MESSAGE_ID)?;
     // DOM content remains visible when the GPU can no longer paint the egui canvas.
-    let colors = designcraft_ui_egui::theme::Tokens::for_brightness(designcraft_ui_egui::theme::Brightness::Dark);
+    let colors = designcraft_ui_egui::theme::Tokens::for_brightness(designcraft_ui_egui::theme::Brightness::Light);
     panel.style().set_css_text(&format!(
         "position:fixed;inset:0;z-index:1;display:none;flex-direction:column;align-items:center;justify-content:safe center;box-sizing:border-box;padding:24px;overflow:auto;background:{};color:{};font:14px system-ui,sans-serif;gap:12px;",
         css_color(colors.app_bar), css_color(colors.text),
@@ -263,7 +267,7 @@ fn css_color(color: egui::Color32) -> String {
 fn recovery_button(document: &web_sys::Document) -> Result<web_sys::HtmlElement, wasm_bindgen::JsValue> {
     let button: web_sys::HtmlElement = document.create_element("button")?.dyn_into()?;
     button.set_attribute("type", "button")?;
-    let colors = designcraft_ui_egui::theme::Tokens::for_brightness(designcraft_ui_egui::theme::Brightness::Dark);
+    let colors = designcraft_ui_egui::theme::Tokens::for_brightness(designcraft_ui_egui::theme::Brightness::Light);
     button.style().set_css_text(&format!(
         "box-sizing:border-box;max-width:100%;padding:6px 12px;border:1px solid {};border-radius:{}px;background:{};color:{};font:inherit;white-space:normal;overflow-wrap:anywhere;cursor:pointer;",
         css_color(colors.field_border), colors.radius, css_color(colors.button), css_color(colors.text),
@@ -418,6 +422,8 @@ fn query() -> String {
 /// and feed them through the inbox.
 struct WebShell {
     app: DesignApp,
+    /// The interface colour theme last kept in local storage ([`prefs_store::BRIGHTNESS_KEY`]).
+    brightness: designcraft_ui_egui::theme::Brightness,
     inbox: Inbox,
     /// Why a dropped file couldn't be read, for the status bar (the read finishes outside a frame).
     read_errors: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -527,8 +533,15 @@ impl WebShell {
                 Err(e) => self.proofread.message = e,
             }
         }
+        let now = ctx.input(|i| i.time);
+        self.proofread.expire(now);
+        if self.proofread.busy {
+            // A frame at the deadline, even if nothing else happens until then.
+            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        }
         if let Some(crate::proofread::Want::Check(story, text)) = self.proofread.show(ctx, &mut self.app.session) {
             self.proofread.busy = true;
+            self.proofread.sent = now;
             self.proofread.proof = None;
             crate::account_web::proofread(story, text, self.proofread_result.clone(), ctx.clone());
         }
@@ -670,6 +683,13 @@ impl eframe::App for WebShell {
                 // Still pending: a frame at the next check retries, even if the app is idle.
                 ctx.request_repaint_after(d);
             }
+        }
+        // A theme chosen from Window > Interface Color Theme is kept for the next visit.
+        if self.app.ui.brightness != self.brightness
+            && let Some(storage) = local_storage()
+            && storage.set_item(prefs_store::BRIGHTNESS_KEY, self.app.ui.brightness.id()).is_ok()
+        {
+            self.brightness = self.app.ui.brightness;
         }
         let errors = std::mem::take(&mut *self.read_errors.lock().unwrap_or_else(|e| e.into_inner()));
         if let Some(error) = errors.into_iter().last() {
