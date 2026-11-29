@@ -14,6 +14,10 @@ pub const MAX_CHARS: usize = 6000;
 /// The most suggestions one answer may hold.
 const MAX_FIXES: usize = 60;
 
+/// Output tokens a check may use, reasoning included. A short paragraph takes about 2,000; one
+/// took 4,250 and was cut off under the earlier 4,000.
+pub const MAX_TOKENS: u32 = 8000;
+
 pub const SYSTEM: &str = "You proofread text for parish bulletins, newsletters and flyers. Find spelling, \
 grammar and punctuation mistakes and doubled or missing words. Do not change meaning, tone, names, \
 dates, times, Scripture quotations or formatting, and do not rewrite for style. Reply with JSON only, \
@@ -72,9 +76,9 @@ impl Relay {
             key: key.into(),
             model: model.into(),
             // Under the relay's own 85 s, so a slow answer ends here with a clear message.
-            // Well inside the dialog's own wait and Cloudflare's 100 s: a model that has not
-            // answered by then is stuck, and saying so beats a spinner.
-            http: reqwest::Client::builder().timeout(Duration::from_secs(45)).build().unwrap_or_default(),
+            // Room for MAX_TOKENS at the local model's ~100 tokens a second, and still inside
+            // the dialog's own wait and Cloudflare's 100 s.
+            http: reqwest::Client::builder().timeout(Duration::from_secs(85)).build().unwrap_or_default(),
         }
     }
 }
@@ -84,8 +88,8 @@ impl Ai for Relay {
         let body = json!({
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            // Every local model reasons before it answers; a small budget comes back empty.
-            "max_tokens": 4000,
+            // Every local model reasons before it answers; a small budget comes back cut off.
+            "max_tokens": MAX_TOKENS,
             "temperature": 0,
         });
         let r = self.http.post(&self.url).bearer_auth(&self.key).json(&body).send().await.map_err(|e| {
@@ -101,6 +105,11 @@ impl Ai for Relay {
         let choice = &v["choices"][0];
         let content = choice["message"]["content"].as_str().unwrap_or_default();
         // Some reasoning models leave content empty and put the answer beside their reasoning.
+        if content.trim().is_empty() && choice["finish_reason"].as_str() == Some("length") {
+            // It spent the whole budget thinking: there is no answer to read.
+            tracing::warn!("relay: ran out of tokens before answering");
+            return Err(AiError::Bad("ran out of tokens".into()));
+        }
         let text = if content.trim().is_empty() { choice["message"]["reasoning_content"].as_str().unwrap_or_default() } else { content };
         if text.trim().is_empty() {
             tracing::warn!("relay: empty answer ({})", choice["finish_reason"].as_str().unwrap_or("?"));
