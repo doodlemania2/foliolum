@@ -9,6 +9,16 @@ use designcraft_engine::Prefs;
 /// The local storage key.
 pub(crate) const KEY: &str = "foliolum.prefs";
 
+/// The local storage key for the interface colour theme (Window > Interface Color Theme), which
+/// DesignCraft keeps with its window state rather than in [`Prefs`].
+pub(crate) const BRIGHTNESS_KEY: &str = "foliolum.brightness";
+
+/// The interface colour theme to start with: the one chosen on an earlier visit, or Light.
+/// DesignCraft starts Medium Dark, which suits a design studio more than a parish office.
+pub(crate) fn brightness(stored: Option<&str>) -> designcraft_ui_egui::theme::Brightness {
+    stored.and_then(designcraft_ui_egui::theme::Brightness::parse).unwrap_or(designcraft_ui_egui::theme::Brightness::Light)
+}
+
 /// Seconds between checks for changed preferences.
 const CHECK_EVERY: f64 = 1.0;
 
@@ -66,7 +76,18 @@ impl PrefsSync {
 
 #[cfg(test)]
 mod tests {
-    use super::{KEY, PrefsSync, decode};
+    use super::{BRIGHTNESS_KEY, KEY, PrefsSync, brightness, decode};
+    use designcraft_ui_egui::theme::Brightness;
+
+    #[test]
+    fn the_interface_starts_light_unless_another_theme_was_chosen() {
+        assert_ne!(BRIGHTNESS_KEY, KEY);
+        assert_eq!(brightness(None), Brightness::Light);
+        assert_eq!(brightness(Some("nonsense")), Brightness::Light);
+        for b in Brightness::ALL {
+            assert_eq!(brightness(Some(b.id())), b);
+        }
+    }
     use designcraft_engine::{Prefs, SaveFormat};
 
     #[test]
