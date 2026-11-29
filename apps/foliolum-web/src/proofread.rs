@@ -108,8 +108,8 @@ pub enum Want {
 }
 
 /// Seconds the dialog waits for an answer before it stops and says so. The server gives up on
-/// the proofreader sooner (45 s), so this only fires when its answer never arrives.
-pub const WAIT: f64 = 70.0;
+/// the proofreader sooner (85 s), so this only fires when its answer never arrives.
+pub const WAIT: f64 = 95.0;
 
 /// Review > Proofread's dialog.
 #[derive(Default)]
@@ -144,7 +144,7 @@ impl Dialog {
             if self.busy {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Proofreading… this can take half a minute.");
+                    ui.label("Proofreading… this can take up to a minute.");
                 });
             } else if ui.button(if self.proof.is_some() { "Proofread again" } else { "Proofread the selected text box" }).clicked() {
                 match selected_story(s) {

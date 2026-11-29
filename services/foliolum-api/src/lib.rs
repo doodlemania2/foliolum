@@ -290,7 +290,12 @@ async fn proofread<S: Store, A: Ai>(State(app): St<S, A>, headers: HeaderMap, Js
         Err(AiError::Unavailable) => Err(unavailable()),
         Err(AiError::Bad(why)) => {
             tracing::warn!("proofread: unusable answer ({why})");
-            Err(ApiError::new(StatusCode::BAD_GATEWAY, "The proofreader's answer didn't make sense. Try again."))
+            // 503, not 502: Cloudflare puts its own page in place of an origin's 502, and this
+            // message would never reach the dialog.
+            Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The proofreader's answer didn't make sense. Try again, or check a shorter piece of text.",
+            ))
         }
     }
 }
