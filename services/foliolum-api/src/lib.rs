@@ -39,6 +39,23 @@ pub mod limits {
     pub const PROOFREADS_PER_HOUR: usize = 40;
     /// Proofreading requests in flight at once, matching the relay's limit for this app.
     pub const PROOFREADS_AT_ONCE: usize = 2;
+    /// How long a finished proofreading job's answer waits to be collected.
+    pub const PROOFREAD_KEEP_SECS: u64 = 15 * 60;
+}
+
+/// A proofreading check running in the background (#72): the browser starts it, then asks after
+/// it every few seconds, so no request waits on the model (Cloudflare ends any request at 100 s).
+/// Jobs live in memory: a restart loses them, and the browser is told to try again.
+struct Job {
+    sub: String,
+    at: Instant,
+    state: JobState,
+}
+
+enum JobState {
+    Running,
+    Done(Vec<proofread::Suggestion>),
+    Failed(String),
 }
 
 pub struct App<S, A> {
@@ -47,12 +64,20 @@ pub struct App<S, A> {
     /// None when no relay is configured: proofreading answers 503.
     pub ai: Option<A>,
     proofreads: Mutex<HashMap<String, VecDeque<Instant>>>,
-    in_flight: tokio::sync::Semaphore,
+    in_flight: Arc<tokio::sync::Semaphore>,
+    jobs: Mutex<HashMap<Uuid, Job>>,
 }
 
 impl<S: Store, A: Ai> App<S, A> {
     pub fn new(store: S, verifier: Verifier, ai: Option<A>) -> App<S, A> {
-        App { store, verifier, ai, proofreads: Mutex::default(), in_flight: tokio::sync::Semaphore::new(limits::PROOFREADS_AT_ONCE) }
+        App {
+            store,
+            verifier,
+            ai,
+            proofreads: Mutex::default(),
+            in_flight: Arc::new(tokio::sync::Semaphore::new(limits::PROOFREADS_AT_ONCE)),
+            jobs: Mutex::default(),
+        }
     }
 
     /// One more proofread for `sub` this hour, if they have any left.
@@ -138,6 +163,7 @@ pub fn router<S: Store, A: Ai>(app: Arc<App<S, A>>) -> Router {
         )
         .route("/api/templates/{id}", get(get_template::<S, A>).delete(delete_template::<S, A>))
         .route("/api/proofread", post(proofread::<S, A>).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/api/proofread/{id}", get(proofread_job::<S, A>))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(app)
 }
@@ -270,10 +296,15 @@ struct TextBody {
     text: String,
 }
 
-async fn proofread<S: Store, A: Ai>(State(app): St<S, A>, headers: HeaderMap, Json(b): Json<TextBody>) -> Res<Json<Value>> {
+const UNAVAILABLE: &str = "Proofreading isn't available right now. Try again later.";
+
+/// Starts a check: 202 with the job to ask after at `GET /api/proofread/{job}`.
+async fn proofread<S: Store, A: Ai>(State(app): St<S, A>, headers: HeaderMap, Json(b): Json<TextBody>) -> Res<(StatusCode, Json<Value>)> {
     let c = caller(&app, &headers).await?;
-    let unavailable = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Proofreading isn't available right now. Try again later.");
-    let ai = app.ai.as_ref().ok_or_else(unavailable)?;
+    let unavailable = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE);
+    if app.ai.is_none() {
+        return Err(unavailable());
+    }
     if b.text.chars().count() > proofread::MAX_CHARS {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -283,19 +314,54 @@ async fn proofread<S: Store, A: Ai>(State(app): St<S, A>, headers: HeaderMap, Js
     if !app.proofread_allowed(&c.sub) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "That's a lot of proofreading for one hour. Try again a little later."));
     }
-    let _slot =
-        app.in_flight.try_acquire().map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Proofreading is busy. Try again in a moment."))?;
-    match proofread::proofread(ai, &b.text).await {
-        Ok(s) => Ok(Json(json!({"suggestions": s}))),
-        Err(AiError::Unavailable) => Err(unavailable()),
-        Err(AiError::Bad(why)) => {
-            tracing::warn!("proofread: unusable answer ({why})");
-            // 503, not 502: Cloudflare puts its own page in place of an origin's 502, and this
-            // message would never reach the dialog.
-            Err(ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The proofreader's answer didn't make sense. Try again, or check a shorter piece of text.",
-            ))
-        }
+    let slot = app
+        .in_flight
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Proofreading is busy. Try again in a moment."))?;
+    let id = Uuid::new_v4();
+    {
+        let mut jobs = app.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.retain(|_, j| j.at.elapsed() < Duration::from_secs(limits::PROOFREAD_KEEP_SECS));
+        jobs.insert(id, Job { sub: c.sub, at: Instant::now(), state: JobState::Running });
     }
+    let worker = app.clone();
+    tokio::spawn(async move {
+        let _slot = slot;
+        let Some(ai) = worker.ai.as_ref() else { return };
+        let state = match proofread::proofread(ai, &b.text).await {
+            Ok(s) => JobState::Done(s),
+            Err(AiError::Unavailable) => JobState::Failed(UNAVAILABLE.into()),
+            Err(AiError::Bad(why)) => {
+                tracing::warn!("proofread: unusable answer ({why})");
+                JobState::Failed("The proofreader's answer didn't make sense. Try again, or check a shorter piece of text.".into())
+            }
+        };
+        if let Some(j) = worker.jobs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
+            j.at = Instant::now();
+            j.state = state;
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!({"job": id}))))
+}
+
+/// A check's progress: `running`, `done` with its suggestions, or `failed` with why (always 200,
+/// so the message is never replaced on the way). A finished job is gone once collected; 404 for
+/// one that is unknown, someone else's, or lost to a restart.
+async fn proofread_job<S: Store, A: Ai>(State(app): St<S, A>, headers: HeaderMap, Path(id): Path<Uuid>) -> Res<Json<Value>> {
+    let c = caller(&app, &headers).await?;
+    let mut jobs = app.jobs.lock().unwrap_or_else(|e| e.into_inner());
+    let gone = || ApiError::new(StatusCode::NOT_FOUND, "That check was lost (Foliolum's server restarted). Proofread again.");
+    match jobs.get(&id) {
+        Some(j) if j.sub == c.sub => {}
+        _ => return Err(gone()),
+    }
+    if matches!(jobs.get(&id).map(|j| &j.state), Some(JobState::Running)) {
+        return Ok(Json(json!({"status": "running"})));
+    }
+    Ok(Json(match jobs.remove(&id).map(|j| j.state) {
+        Some(JobState::Done(s)) => json!({"status": "done", "suggestions": s}),
+        Some(JobState::Failed(e)) => json!({"status": "failed", "error": e}),
+        _ => return Err(gone()),
+    }))
 }

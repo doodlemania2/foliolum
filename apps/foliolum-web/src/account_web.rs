@@ -371,6 +371,37 @@ pub fn run(want: Want, ctx: &egui::Context, document: Option<String>) {
 }
 
 /// Sends a story's text to be proofread; the suggestions or the reason why not land in `slot`.
+/// Seconds between asking after a running check.
+const POLL_SECS: i32 = 3;
+
+/// Resolves after `secs` seconds.
+async fn sleep(secs: i32) {
+    let wait = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, secs * 1000);
+        }
+    });
+    let _ = JsFuture::from(wait).await;
+}
+
+/// One part's check (#72): started on the server, then asked after until it finishes, so no
+/// request waits on the model. Its answer, with `suggestions`.
+async fn check(part: &str) -> Result<Value, String> {
+    let started = api("POST", "proofread", Some(json!({"text": part}))).await?;
+    let job = started["job"].as_str().ok_or("Foliolum's server sent something unexpected.")?.to_string();
+    // A ceiling, should the dialog's own wait not stop it: the server gives up on the model at 175 s.
+    for _ in 0..(240 / POLL_SECS) {
+        sleep(POLL_SECS).await;
+        let v = api("GET", &format!("proofread/{job}"), None).await?;
+        match v["status"].as_str() {
+            Some("running") => continue,
+            Some("done") => return Ok(v),
+            _ => return Err(v["error"].as_str().unwrap_or("The proofreader didn't answer. Try again in a minute.").to_string()),
+        }
+    }
+    Err("The proofreader didn't answer. Try again in a minute.".into())
+}
+
 pub fn proofread(
     story: u64,
     text: String,
@@ -387,7 +418,7 @@ pub fn proofread(
         let mut found = Vec::new();
         let mut failed = None;
         for (i, (start, part)) in parts.iter().enumerate() {
-            let r = api("POST", "proofread", Some(json!({"text": part}))).await.and_then(|v| {
+            let r = check(part).await.and_then(|v| {
                 serde_json::from_value::<Vec<crate::proofread::Suggestion>>(v["suggestions"].clone())
                     .map_err(|e| format!("Foliolum's server sent something unexpected: {e}"))
             });
