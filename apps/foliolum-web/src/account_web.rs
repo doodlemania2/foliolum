@@ -375,14 +375,43 @@ pub fn proofread(
     story: u64,
     text: String,
     slot: std::sync::Arc<std::sync::Mutex<Option<Result<crate::proofread::Proof, String>>>>,
+    progress: std::sync::Arc<(std::sync::atomic::AtomicUsize, std::sync::atomic::AtomicUsize)>,
     ctx: egui::Context,
 ) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let parts = crate::proofread::parts(&text);
+    progress.0.store(0, Relaxed);
+    progress.1.store(parts.len(), Relaxed);
     wasm_bindgen_futures::spawn_local(async move {
-        let r = api("POST", "proofread", Some(json!({"text": text}))).await.and_then(|v| {
-            let s: Vec<crate::proofread::Suggestion> =
-                serde_json::from_value(v["suggestions"].clone()).map_err(|e| format!("Foliolum's server sent something unexpected: {e}"))?;
-            Ok(crate::proofread::Proof::new(story, text, s))
-        });
+        // One part after another; each part's offsets move to where the part starts.
+        let mut found = Vec::new();
+        let mut failed = None;
+        for (i, (start, part)) in parts.iter().enumerate() {
+            let r = api("POST", "proofread", Some(json!({"text": part}))).await.and_then(|v| {
+                serde_json::from_value::<Vec<crate::proofread::Suggestion>>(v["suggestions"].clone())
+                    .map_err(|e| format!("Foliolum's server sent something unexpected: {e}"))
+            });
+            match r {
+                Ok(s) => found.extend(s.into_iter().map(|x| crate::proofread::Suggestion { start: x.start + start, end: x.end + start, ..x })),
+                Err(e) => {
+                    failed = Some((i, e));
+                    break;
+                }
+            }
+            progress.0.store(i + 1, Relaxed);
+            ctx.request_repaint();
+        }
+        let total = parts.len();
+        let r = match failed {
+            // Nothing checked: the error alone.
+            Some((0, e)) => Err(e),
+            Some((i, e)) => {
+                let mut proof = crate::proofread::Proof::new(story, text, found);
+                proof.note = format!("Checked {i} of {total} parts; the rest wasn't checked. {e}");
+                Ok(proof)
+            }
+            None => Ok(crate::proofread::Proof::new(story, text, found)),
+        };
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
         ctx.request_repaint();
     });

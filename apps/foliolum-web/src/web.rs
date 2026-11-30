@@ -543,7 +543,7 @@ impl WebShell {
             self.proofread.busy = true;
             self.proofread.sent = now;
             self.proofread.proof = None;
-            crate::account_web::proofread(story, text, self.proofread_result.clone(), ctx.clone());
+            crate::account_web::proofread(story, text, self.proofread_result.clone(), self.proofread.progress.clone(), ctx.clone());
         }
     }
 
