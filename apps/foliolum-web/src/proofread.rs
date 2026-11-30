@@ -4,6 +4,9 @@
 //! suggestion; each one applied is one undo step (`text.select` then `text.insert`). Before one is
 //! applied its words are checked against the story as it is now, so editing the text while the
 //! dialog is open can't make a fix land on the wrong words.
+//!
+//! A long story goes in parts ([`parts`]), one request each, one after another: the local model's
+//! time grows with the text, and a request can't outlast Cloudflare's 100 s.
 use designcraft_engine::Session;
 use serde::Deserialize;
 use serde_json::json;
@@ -32,6 +35,42 @@ pub struct Proof {
     /// The story's text as it was sent.
     pub sent: String,
     pub items: Vec<(Suggestion, Mark)>,
+    /// Why some of the text went unchecked (a part that failed), or empty.
+    pub note: String,
+}
+
+/// The most one check sends, in all its parts (the backend's own limit per request).
+pub const MAX_TEXT: usize = 6000;
+
+/// Characters a part aims to stay under. A paragraph longer than this is split at sentence ends,
+/// or failing those at spaces.
+pub const PART_CHARS: usize = 700;
+
+/// `text` in parts of at most [`PART_CHARS`] characters (where the text allows), split at
+/// paragraph ends, then sentence ends, then spaces, each with its character offset in `text`.
+/// Parts with nothing but white space are left out.
+pub fn parts(text: &str) -> Vec<(usize, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = chars.len();
+        if end - start > PART_CHARS {
+            let window = &chars[start..start + PART_CHARS];
+            // The last break of the best kind inside the window, cut just after it.
+            let after = |f: &dyn Fn(usize) -> bool| (1..window.len()).rev().find(|&i| f(i)).map(|i| start + i + 1);
+            end = after(&|i| window[i] == '\n')
+                .or_else(|| after(&|i| matches!(window[i - 1], '.' | '!' | '?') && window[i] == ' '))
+                .or_else(|| after(&|i| window[i] == ' '))
+                .unwrap_or(start + PART_CHARS);
+        }
+        let part: String = chars[start..end].iter().collect();
+        if !part.trim().is_empty() {
+            out.push((start, part));
+        }
+        start = end;
+    }
+    out
 }
 
 /// The byte offset of character `n` of `s` (the end when `n` is past it).
@@ -63,7 +102,7 @@ impl Proof {
             })
             .map(|x| (x, Mark::Open))
             .collect();
-        Proof { story, sent, items }
+        Proof { story, sent, items, note: String::new() }
     }
 
     /// Where suggestion `i` sits in the story now: its bytes in the sent text, moved by every fix
@@ -107,8 +146,8 @@ pub enum Want {
     Check(u64, String),
 }
 
-/// Seconds the dialog waits for an answer before it stops and says so. The server gives up on
-/// the proofreader sooner (85 s), so this only fires when its answer never arrives.
+/// Seconds the dialog waits for each part's answer before it stops and says so. The server gives
+/// up on the proofreader sooner (85 s), so this only fires when an answer never arrives.
 pub const WAIT: f64 = 95.0;
 
 /// Review > Proofread's dialog.
@@ -116,8 +155,12 @@ pub const WAIT: f64 = 95.0;
 pub struct Dialog {
     pub open: bool,
     pub busy: bool,
-    /// App time the check in progress was sent.
+    /// App time the part in progress was sent.
     pub sent: f64,
+    /// Parts answered and parts in all, for the check in progress (written by the requests).
+    pub progress: std::sync::Arc<(std::sync::atomic::AtomicUsize, std::sync::atomic::AtomicUsize)>,
+    /// Parts answered when the dialog last looked.
+    seen: usize,
     pub message: String,
     pub proof: Option<Proof>,
 }
@@ -126,6 +169,12 @@ impl Dialog {
     /// Gives up on a check that has waited longer than [`WAIT`] at app time `now`. A late answer
     /// is still shown if it comes.
     pub fn expire(&mut self, now: f64) {
+        let done = self.progress.0.load(std::sync::atomic::Ordering::Relaxed);
+        if done != self.seen {
+            // Each part gets its own wait.
+            self.seen = done;
+            self.sent = now;
+        }
         if self.busy && now - self.sent > WAIT {
             self.busy = false;
             self.message = "The proofreader didn't answer. Try again in a minute.".into();
@@ -144,11 +193,22 @@ impl Dialog {
             if self.busy {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Proofreading… this can take up to a minute.");
+                    let (done, total) = (
+                        self.progress.0.load(std::sync::atomic::Ordering::Relaxed),
+                        self.progress.1.load(std::sync::atomic::Ordering::Relaxed),
+                    );
+                    if total > 1 {
+                        ui.label(format!("Proofreading part {} of {total}… each can take up to a minute.", (done + 1).min(total)));
+                    } else {
+                        ui.label("Proofreading… this can take up to a minute.");
+                    }
                 });
             } else if ui.button(if self.proof.is_some() { "Proofread again" } else { "Proofread the selected text box" }).clicked() {
                 match selected_story(s) {
                     Some((_, text)) if text.trim().is_empty() => self.message = "That text box is empty.".into(),
+                    Some((_, text)) if text.chars().count() > MAX_TEXT => {
+                        self.message = "That's more than 6,000 characters: proofread a shorter story, or split it across text boxes.".into()
+                    }
                     Some((story, text)) => {
                         self.message.clear();
                         want = Some(Want::Check(story, text));
@@ -158,8 +218,11 @@ impl Dialog {
             }
             if let Some(proof) = &mut self.proof {
                 ui.separator();
-                if proof.items.is_empty() {
+                if proof.items.is_empty() && proof.note.is_empty() {
                     ui.label("No suggestions: it reads well.");
+                }
+                if !proof.note.is_empty() {
+                    ui.label(egui::RichText::new(&proof.note).small());
                 }
                 let mut apply = None;
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -252,6 +315,47 @@ mod tests {
         // Each was its own undo step.
         s.execute("edit.undo", &json!({})).unwrap_or_default();
         assert_eq!(text(&s, story), "Café opens Sunay. The coffee is \"free\".");
+    }
+
+    #[test]
+    fn long_text_goes_in_parts_that_cover_it() {
+        assert!(parts("").is_empty());
+        assert!(parts("  \n ").is_empty());
+        assert_eq!(parts("Short."), vec![(0, "Short.".to_string())]);
+        // Paragraphs: the cut falls after the last paragraph end that fits.
+        let para = format!("{}.\n", "word ".repeat(60).trim_end());
+        let text = para.repeat(6);
+        let ps = parts(&text);
+        assert!(ps.len() > 1);
+        for (start, part) in &ps {
+            assert!(part.chars().count() <= PART_CHARS);
+            assert!(part.ends_with('\n'), "{part:?}");
+            let got: String = text.chars().skip(*start).take(part.chars().count()).collect();
+            assert_eq!(&got, part);
+        }
+        assert_eq!(ps.iter().map(|(_, p)| p.as_str()).collect::<String>(), text);
+        // One long paragraph: sentence ends, then spaces.
+        let one = "Join us on Sunday. ".repeat(80);
+        let ps = parts(&one);
+        assert!(ps.iter().all(|(_, p)| p.chars().count() <= PART_CHARS && p.ends_with(". ")));
+        let words = "é".repeat(5) + &" ééééé".repeat(300);
+        let ps = parts(&words);
+        assert!(ps.iter().all(|(_, p)| p.chars().count() <= PART_CHARS));
+        assert_eq!(ps.iter().map(|(_, p)| p.as_str()).collect::<String>(), words);
+        // No break at all: cut at the limit.
+        let solid = "x".repeat(PART_CHARS * 2 + 5);
+        assert_eq!(parts(&solid).iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![0, PART_CHARS, PART_CHARS * 2]);
+    }
+
+    #[test]
+    fn a_new_part_gets_its_own_wait() {
+        let mut d = Dialog { busy: true, sent: 0.0, ..Default::default() };
+        d.expire(WAIT - 1.0);
+        d.progress.0.store(1, std::sync::atomic::Ordering::Relaxed);
+        d.expire(WAIT + 5.0);
+        assert!(d.busy, "the second part started at {}", WAIT + 5.0);
+        d.expire(2.0 * WAIT + 6.0);
+        assert!(!d.busy);
     }
 
     #[test]
