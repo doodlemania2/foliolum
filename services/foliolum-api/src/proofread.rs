@@ -76,9 +76,9 @@ impl Relay {
             key: key.into(),
             model: model.into(),
             // Under the relay's own 85 s, so a slow answer ends here with a clear message.
-            // Room for MAX_TOKENS at the local model's ~100 tokens a second, and still inside
-            // the dialog's own wait and Cloudflare's 100 s.
-            http: reqwest::Client::builder().timeout(Duration::from_secs(85)).build().unwrap_or_default(),
+            // Room for MAX_TOKENS at the local model's 60-100 tokens a second. Checks run as
+            // background jobs (#72), so Cloudflare's 100 s doesn't apply; the relay allows 180 s.
+            http: reqwest::Client::builder().timeout(Duration::from_secs(175)).build().unwrap_or_default(),
         }
     }
 }

@@ -152,21 +152,47 @@ async fn a_parish_shares_templates_with_the_people_it_invites() {
     assert_eq!(call(&app, "GET", "/api/me", Some(&b), None).await.1["parishes"], json!([]));
 }
 
+/// Starts a check and asks after it until it finishes: the final answer.
+async fn proofread(app: &axum::Router, who: &str, text: &str) -> Value {
+    let (s, r) = call(app, "POST", "/api/proofread", Some(who), Some(json!({"text": text}))).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{r}");
+    let job = r["job"].as_str().unwrap().to_string();
+    for _ in 0..200 {
+        let (s, r) = call(app, "GET", &format!("/api/proofread/{job}"), Some(who), None).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        if r["status"] != "running" {
+            // Collected: it's gone now.
+            assert_eq!(call(app, "GET", &format!("/api/proofread/{job}"), Some(who), None).await.0, StatusCode::NOT_FOUND);
+            return r;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("the check never finished");
+}
+
 #[tokio::test]
 async fn proofreading_suggests_and_degrades() {
     let app = app(false);
     let a = token("a", AUD, 300);
     assert_eq!(call(&app, "POST", "/api/proofread", None, Some(json!({"text": "teh"}))).await.0, StatusCode::UNAUTHORIZED);
-    let (s, r) = call(&app, "POST", "/api/proofread", Some(&a), Some(json!({"text": "Join us after teh Mass."}))).await;
-    assert_eq!(s, StatusCode::OK);
+    let r = proofread(&app, &a, "Join us after teh Mass.").await;
+    assert_eq!(r["status"], "done");
     assert_eq!(r["suggestions"][0]["start"], 14);
     assert_eq!(r["suggestions"][0]["replacement"], "the");
+    // Someone else's job, and one that doesn't exist, are both unknown.
+    let (_, started) = call(&app, "POST", "/api/proofread", Some(&a), Some(json!({"text": "teh"}))).await;
+    let job = started["job"].as_str().unwrap();
+    assert_eq!(call(&app, "GET", &format!("/api/proofread/{job}"), Some(&token("b", AUD, 300)), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "GET", &format!("/api/proofread/{}", uuid::Uuid::new_v4()), Some(&a), None).await.0, StatusCode::NOT_FOUND);
     let long = "a".repeat(foliolum_api::proofread::MAX_CHARS + 1);
     assert_eq!(call(&app, "POST", "/api/proofread", Some(&a), Some(json!({"text": long}))).await.0, StatusCode::PAYLOAD_TOO_LARGE);
-    for _ in 1..foliolum_api::limits::PROOFREADS_PER_HOUR {
-        call(&app, "POST", "/api/proofread", Some(&a), Some(json!({"text": "fine"}))).await;
+    for _ in 2..foliolum_api::limits::PROOFREADS_PER_HOUR {
+        proofread(&app, &a, "fine").await;
     }
     assert_eq!(call(&app, "POST", "/api/proofread", Some(&a), Some(json!({"text": "fine"}))).await.0, StatusCode::TOO_MANY_REQUESTS);
+    // A relay that is down: the job fails, with a message the dialog can show.
     let away = self::app(true);
-    assert_eq!(call(&away, "POST", "/api/proofread", Some(&a), Some(json!({"text": "teh"}))).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    let r = proofread(&away, &a, "teh").await;
+    assert_eq!(r["status"], "failed");
+    assert!(r["error"].as_str().unwrap().contains("isn't available"));
 }

@@ -147,8 +147,8 @@ pub enum Want {
 }
 
 /// Seconds the dialog waits for each part's answer before it stops and says so. The server gives
-/// up on the proofreader sooner (85 s), so this only fires when an answer never arrives.
-pub const WAIT: f64 = 95.0;
+/// up on the proofreader sooner (175 s), so this only fires when an answer never arrives.
+pub const WAIT: f64 = 200.0;
 
 /// Review > Proofread's dialog.
 #[derive(Default)]
@@ -198,9 +198,9 @@ impl Dialog {
                         self.progress.1.load(std::sync::atomic::Ordering::Relaxed),
                     );
                     if total > 1 {
-                        ui.label(format!("Proofreading part {} of {total}… each can take up to a minute.", (done + 1).min(total)));
+                        ui.label(format!("Proofreading part {} of {total}… each can take a minute or two.", (done + 1).min(total)));
                     } else {
-                        ui.label("Proofreading… this can take up to a minute.");
+                        ui.label("Proofreading… this can take a minute or two.");
                     }
                 });
             } else if ui.button(if self.proof.is_some() { "Proofread again" } else { "Proofread the selected text box" }).clicked() {

@@ -28,7 +28,8 @@ passes `/api/` to it). It does four things:
 | POST | `/api/invites/accept` `{token}` | signed in |
 | GET, POST | `/api/parishes/{id}/templates` (`{name, document}`, base64, ≤ 8 MB) | members |
 | GET, DELETE | `/api/templates/{id}` | members (delete: who saved it last, or an admin) |
-| POST | `/api/proofread` `{text}` (≤ 6000 characters) → `{suggestions}` | signed in |
+| POST | `/api/proofread` `{text}` (≤ 6000 characters) → 202 `{job}`: the check runs in the background | signed in |
+| GET | `/api/proofread/{job}` → `{status: "running"}`, `{status: "done", suggestions}` or `{status: "failed", error}`; gone once collected, 404 if unknown | signed in, the job's owner |
 
 Storage is Postgres (`src/pg.rs`, `migrations/`), as the least-privilege `foliolum_app` role; the
 schema's owner `foliolum_owner` runs the migrations at start. Both roles come from
