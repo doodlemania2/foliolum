@@ -2,8 +2,8 @@
 # Run by CI through the deploy gate (`edge-ssh run foliolum-app-stack deploy.sh <app ref> <api ref>`).
 # By hand, from this directory:
 #   deploy.sh <app ref> <api ref> [<backup ref>]
-#     for example doodlemanage.tail890bc.ts.net:5000/foliolum-app:sha-<commit>-r<run>-1
-#             and doodlemanage.tail890bc.ts.net:5000/foliolum-api:sha-<commit>-r<run>-1
+#     for example doodlemanage.tail890bc.ts.net:5004/fleet/foliolum-app:sha-<commit>-r<run>-1
+#             and doodlemanage.tail890bc.ts.net:5004/fleet/foliolum-api:sha-<commit>-r<run>-1
 #
 # The database's settings come from wire-backend.sh, once; this script only moves the image tags.
 # If the new images fail their health checks or the smoke, the previous ones go back. The database
