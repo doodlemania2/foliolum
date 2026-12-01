@@ -4,7 +4,8 @@
 #   web     on tdp-linux (doodlemanage-foliolum, the CI runner): the size-tuned web build (thin LTO,
 #           wasm-opt -Oz) and the image's build context (deploy/image/prepare.sh), uploaded as an artifact.
 #   image   on doodlemanage-foliolum-build (host Docker socket, nothing else): builds and pushes
-#           foliolum-app:sha-<commit>-r<run>-<attempt>, then smoke-tests the pushed image. The tag
+#           foliolum-app:sha-<commit>-r<run>-<attempt> to the fleet's Forgejo registry, then
+#           smoke-tests the pushed image. The tag
 #           names the run too, so a rebuild of the same commit can never reuse a tag for new bytes
 #           (fleet-mirror re-pulls only when the tag changes).
 #   deploy  on an edge-deploy-foliolum-app runner (doodlemanage or doodlessd2). It reaches the edge
@@ -13,7 +14,11 @@
 # This repo is public: no pull_request trigger, only CI's success on a push to main and a manual
 # dispatch of main, and every job only for the repository owner.
 #
-# Secrets: REGISTRY_USERNAME, REGISTRY_PASSWORD, NTFY_URL. Optional variable APP_URL
+# Images (TDP-556, #73): pushed to Forgejo (PUSH_REGISTRY); the edge pulls them through the cache on
+# doodlemanage (PULL_REGISTRY), so the .env lines name :5004/fleet/... .
+#
+# Secrets: FORGEJO_REGISTRY_USERNAME, FORGEJO_REGISTRY_TOKEN (push), REGISTRY_USERNAME,
+# REGISTRY_PASSWORD (the edge login to the cache), NTFY_URL. Optional variable APP_URL
 # (https://app.foliolum.app) once DNS and the tunnel point at the stack, to check the public address.
 name: deploy
 
@@ -33,7 +38,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: doodlemanage.tail890bc.ts.net:5000
+  PUSH_REGISTRY: git.cluster.thedoodleproject.net
+  PULL_REGISTRY: doodlemanage.tail890bc.ts.net:5004
   IMAGE: foliolum-app
   # The commit CI passed (workflow_run), or main's head (dispatch).
   SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -88,10 +94,11 @@ jobs:
     needs: web
     runs-on: ${{ vars.BUILD_RUNNER || 'doodlemanage-foliolum-build' }}
     timeout-minutes: 20
+    # What the edge pulls: the same images, through the cache.
     outputs:
-      ref: ${{ steps.ref.outputs.ref }}
-      api: ${{ steps.ref.outputs.api }}
-      backup: ${{ steps.ref.outputs.backup }}
+      ref: ${{ steps.ref.outputs.pull_ref }}
+      api: ${{ steps.ref.outputs.pull_api }}
+      backup: ${{ steps.ref.outputs.pull_backup }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,9 +112,11 @@ jobs:
 
       - id: ref
         run: |
-          echo "ref=${REGISTRY}/${IMAGE}:sha-${SHA}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-          echo "api=${REGISTRY}/foliolum-api:sha-${SHA}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
-          echo "backup=${REGISTRY}/foliolum-backup:sha-${SHA}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          tag="sha-${SHA}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          for r in "ref=${IMAGE}" "api=foliolum-api" "backup=foliolum-backup"; do
+            echo "${r%%=*}=${PUSH_REGISTRY}/fleet/${r#*=}:${tag}" >> "$GITHUB_OUTPUT"
+            echo "pull_${r%%=*}=${PULL_REGISTRY}/fleet/${r#*=}:${tag}" >> "$GITHUB_OUTPUT"
+          done
 
       # Host network: the BuildKit container on the docker bridge cannot reach the registry's tailnet
       # address. Buildx streams the context to BuildKit; nothing is bind-mounted.
@@ -117,9 +126,9 @@ jobs:
 
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          registry: ${{ env.PUSH_REGISTRY }}
+          username: ${{ secrets.FORGEJO_REGISTRY_USERNAME }}
+          password: ${{ secrets.FORGEJO_REGISTRY_TOKEN }}
 
       # amd64 only: doodlessd is x86_64.
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -171,12 +180,13 @@ jobs:
           ref: ${{ env.SHA }}
           persist-credentials: false
 
-      # On the edge host, through the deploy gate, before the roll: deploy.sh pulls with it.
+      # On the edge host, through the deploy gate, before the roll: deploy.sh pulls with it (the
+      # cache on :5004 takes the same edge login as the old registry on :5000).
       - name: Log in to the registry
         env:
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-        run: printf '%s' "$REGISTRY_PASSWORD" | /etc/edge-deploy/edge-ssh login "$REGISTRY" "$REGISTRY_USERNAME"
+        run: printf '%s' "$REGISTRY_PASSWORD" | /etc/edge-deploy/edge-ssh login "$PULL_REGISTRY" "$REGISTRY_USERNAME"
 
       # The stack directory holds files that are never in git (.env). This copies the checked-in
       # files over it and touches nothing else.
