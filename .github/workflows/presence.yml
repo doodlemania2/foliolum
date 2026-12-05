@@ -1,11 +1,10 @@
 # Tells foliolum.app and docs.foliolum.app (doodlemania2/foliolum-site) to rebuild on every push to
-# main (fleet presence standard, requirement 7). The shared workflow lives in the public
-# fleet-presence-dispatch repo. It works out which features changed from presence/features.json; a
-# feature that turns "ready" also gets a social post drafted in TDPPublic.
+# main (fleet presence standard, requirement 7).
 #
-# Push to main only, never pull_request: this repo is public, the job runs on a self-hosted runner,
-# and it holds FLEET_DISPATCH_TOKEN. Without the token it warns and exits 0; the site's nightly run
-# is the fallback.
+# Both repos live on Forgejo (TDP-661), which has no repository_dispatch, so this starts the site's
+# deploy.yml and docs-deploy.yml through Forgejo's workflow-dispatch API. A failed dispatch only
+# warns: the site's nightly runs are the fallback. (The GitHub-era shared workflow also drafted a
+# social post when a feature turned "ready"; that is not done from here any more.)
 name: presence
 
 on:
@@ -21,11 +20,25 @@ concurrency:
 
 jobs:
   presence:
-    uses: doodlemania2/fleet-presence-dispatch/.github/workflows/presence-dispatch.yml@70da9eaa082fd9d5f99ea0a7c89df5025528f961  # main 2026-11-27
-    with:
-      property: foliolum
-      targets: '["doodlemania2/foliolum-site"]'
-      # The Linux tier on doodlemanage. Never a GitHub-hosted runner.
-      runner: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
-    secrets:
-      dispatch_token: ${{ secrets.FLEET_DISPATCH_TOKEN }}
+    name: Tell the site to rebuild
+    runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch the site and guide deploys
+        env:
+          TOKEN: ${{ secrets.FLEET_DISPATCH_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/doodlemania2/foliolum-site/actions/workflows
+        run: |
+          if [ -z "${TOKEN}" ]; then
+            echo "::warning::FLEET_DISPATCH_TOKEN is not set; the site's nightly run will pick this up"
+            exit 0
+          fi
+          for wf in deploy.yml docs-deploy.yml; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+              -H "Authorization: token ${TOKEN}" -H "Content-Type: application/json" \
+              -d '{"ref":"main"}' "${API}/${wf}/dispatches" || true)"
+            case "$code" in
+              2*) echo "started foliolum-site ${wf}" ;;
+              *) echo "::warning::dispatching foliolum-site ${wf} answered ${code}; the nightly run is the fallback" ;;
+            esac
+          done

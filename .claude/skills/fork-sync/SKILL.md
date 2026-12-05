@@ -83,7 +83,7 @@ Copy upstream's `[patch.crates-io]` block and `[profile.*]` sections into our ro
   upstream range adopted and the patches that changed.
 - Commit with the trailer from the current session's attribution reminder. Push once, then:
   ```
-  gh pr create --repo doodlemania2/foliolum --base main --head <branch> --title "Sync DesignCraft to <short sha>" --body "<area summary, patch changes, gate before/after>"
+  fj pr create foliolum <branch> "Sync DesignCraft to <short sha>" main < body.md   # body: area summary, patch changes, gate before/after
   ```
 - After Derek merges: `wt done foliolum <task>`.
 

@@ -216,15 +216,15 @@ skips wasm-opt: it only proves the app builds, and on the runner's first 2 CPUs 
 wasm-opt took 20. The first run on a cold runner took about two hours (toolchain
 23 minutes, tests 49 while the cache filled); the job's timeout is 180 minutes.
 
-The repo is public, so CI never runs on `pull_request`: it runs on push to `main` and on
-`workflow_dispatch`, and only for the repository owner. To check a PR branch before merging:
-`gh workflow run ci.yml --ref <branch>`. Emscripten is not needed unless we rebuild the libmspub reader;
+CI runs on Forgejo (TDP-661; GitHub is a read-only public mirror): `deploy.yml` calls `ci.yml` on
+every push to `main`, and a branch is checked by hand before merging (`fj run dispatch foliolum ci.yml
+<branch>`). Emscripten is not needed unless we rebuild the libmspub reader;
 if we do, K3s provides a pinned image.
 
 Local builds on the shared m4 Mac: `nice -n 15`, `CARGO_BUILD_JOBS=4`, one build at a time.
 
 The toolchain install is shared by CI and the deploy (`.github/actions/rust-toolchain`). The deploy
-(`deploy.yml`, after CI passes on `main`) builds the size-tuned web app on the same runner, with thin
+(`deploy.yml`, once CI passes on a push to `main`) builds the size-tuned web app on the same runner, with thin
 LTO instead of the profile's fat LTO (fat peaks at 11.2 GB, the runner has 8; thin peaks at 3.4 GB and
 gives a 63 MB wasm instead of 55, 28 MB gzipped instead of 25), packages it
 in an nginx image on `doodlemanage-foliolum-build` and rolls it out to app.foliolum.app over edge-ssh;

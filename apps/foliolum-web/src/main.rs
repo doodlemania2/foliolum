@@ -83,7 +83,9 @@ const BRAND: designcraft_ui_egui::brand::Brand = designcraft_ui_egui::brand::Bra
     tagline: "Page layout for people Publisher left behind: bulletins, newsletters, flyers and programs.",
     artcraft: false,
     credit: Some("Based on DesignCraft by the ArtCraft team. Not affiliated with Microsoft."),
-    links: &[("Source code", "https://github.com/doodlemania2/foliolum"), ("Report a problem", "https://github.com/doodlemania2/foliolum/issues")],
+    // The source's public copy is GitHub (a read-only mirror of Forgejo, where issues are off), so
+    // problems come in by email.
+    links: &[("Source code", "https://github.com/doodlemania2/foliolum"), ("Report a problem", "mailto:help@thedoodleproject.com")],
     mark: QUILL,
     mark_view: 64.0,
     accent: Some(ACCENT),

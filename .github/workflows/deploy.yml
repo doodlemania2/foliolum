@@ -1,6 +1,10 @@
 # Builds the editor and rolls it out to app.foliolum.app after CI passes on main (#16).
 #
-# Three jobs on three runners:
+# The repo lives on Forgejo (TDP-661), which has no workflow_run trigger, so a push to main runs CI
+# here as a called workflow (ci.yml) and the deploy jobs wait on it.
+#
+# Four jobs on three runners:
+#   ci      ci.yml, called: the full build and test on tdp-linux.
 #   web     on tdp-linux (doodlemanage-foliolum, the CI runner): the size-tuned web build (thin LTO,
 #           wasm-opt -Oz) and the image's build context (deploy/image/prepare.sh), uploaded as an artifact.
 #   image   on doodlemanage-foliolum-build (host Docker socket, nothing else): builds and pushes
@@ -11,21 +15,18 @@
 #   deploy  on an edge-deploy-foliolum-app runner (doodlemanage or doodlessd2). It reaches the edge
 #           only through /etc/edge-deploy/edge-ssh (sync, login, run), for foliolum-app-stack.
 #
-# This repo is public: no pull_request trigger, only CI's success on a push to main and a manual
-# dispatch of main, and every job only for the repository owner.
+# Only a push to main or a manual dispatch of main deploys.
 #
 # Images (TDP-556, #73): pushed to Forgejo (PUSH_REGISTRY); the edge pulls them through the cache on
 # doodlemanage (PULL_REGISTRY), so the .env lines name :5004/fleet/... .
 #
-# Secrets: FORGEJO_REGISTRY_USERNAME, FORGEJO_REGISTRY_TOKEN (push), REGISTRY_USERNAME,
+# Secrets: FLEET_REGISTRY_USERNAME, FLEET_REGISTRY_TOKEN (push), REGISTRY_USERNAME,
 # REGISTRY_PASSWORD (the edge login to the cache), NTFY_URL. Optional variable APP_URL
 # (https://app.foliolum.app) once DNS and the tunnel point at the stack, to check the public address.
 name: deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -41,19 +42,26 @@ env:
   PUSH_REGISTRY: git.cluster.thedoodleproject.net
   PULL_REGISTRY: doodlemanage.tail890bc.ts.net:5004
   IMAGE: foliolum-app
-  # The commit CI passed (workflow_run), or main's head (dispatch).
-  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  # The commit that was pushed, or main's head (dispatch).
+  SHA: ${{ github.sha }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  ci:
+    name: CI
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
   web:
     name: Web build
-    if: >-
-      github.actor == github.repository_owner && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    needs: ci
     runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
+    # Forgejo runs each job in a fresh container; the foliolum-cache volume on doodlemanage keeps the
+    # toolchain, cargo registry and target dir between runs (K3s, TDP-661).
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,7 +120,7 @@ jobs:
 
       - id: ref
         run: |
-          tag="sha-${SHA}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          tag="sha-${SHA}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}"
           for r in "ref=${IMAGE}" "api=foliolum-api" "backup=foliolum-backup"; do
             echo "${r%%=*}=${PUSH_REGISTRY}/fleet/${r#*=}:${tag}" >> "$GITHUB_OUTPUT"
             echo "pull_${r%%=*}=${PULL_REGISTRY}/fleet/${r#*=}:${tag}" >> "$GITHUB_OUTPUT"
@@ -127,8 +135,8 @@ jobs:
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.PUSH_REGISTRY }}
-          username: ${{ secrets.FORGEJO_REGISTRY_USERNAME }}
-          password: ${{ secrets.FORGEJO_REGISTRY_TOKEN }}
+          username: ${{ secrets.FLEET_REGISTRY_USERNAME }}
+          password: ${{ secrets.FLEET_REGISTRY_TOKEN }}
 
       # amd64 only: doodlessd is x86_64.
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -232,7 +240,7 @@ jobs:
   # Any failure above pages ntfy. On the build runner, so a dead deploy runner still produces a notice.
   notify-failure:
     name: Notify ntfy of failure
-    needs: [web, image, deploy]
+    needs: [ci, web, image, deploy]
     if: failure()
     runs-on: ${{ vars.BUILD_RUNNER || 'doodlemanage-foliolum-build' }}
     steps:
