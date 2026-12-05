@@ -27,6 +27,11 @@ jobs:
     name: Build and test
     runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
     # A cold runner (no toolchain, empty cache) needs about two hours; a warm one far less.
+    # Forgejo runs each job in a fresh container; the foliolum-cache volume on doodlemanage keeps the
+    # toolchain, cargo registry and target dir between runs (K3s, TDP-661).
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
