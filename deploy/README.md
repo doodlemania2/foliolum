@@ -1,7 +1,7 @@
 # Deploying the editor (app.foliolum.app)
 
-`.github/workflows/deploy.yml` runs after CI passes on `main`, or by hand on `main`
-(`gh workflow run deploy.yml`). It never runs for a pull request.
+`.github/workflows/deploy.yml` runs on every push to `main`: it calls CI (`ci.yml`) first and deploys
+only if CI passes. By hand: `fj run dispatch foliolum deploy.yml main`. It never runs for a pull request.
 
 | Step | Where | What |
 |---|---|---|

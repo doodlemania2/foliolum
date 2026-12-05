@@ -2,27 +2,21 @@
 # tests, the Phase 1 gate's machine checks on the public pubsmith and dev22 sets and on the synthetic
 # stress set, and the web build.
 #
-# This repo is public and the runner is ours, so (house rule for public repos on self-hosted runners):
-#   - no pull_request trigger at all: fork code never reaches the runner;
-#   - push runs on main only (Dependabot branches never start CI);
-#   - every job runs only when the repository owner started it.
-# To check a PR branch before merging: gh workflow run ci.yml --ref <branch>
+# The repo lives on Forgejo (TDP-661); GitHub is a read-only public mirror with Actions off.
+#   - On main, deploy.yml calls this workflow on every push and deploys only if it passes.
+#   - To check a branch before merging: fj run dispatch foliolum ci.yml <branch> (or the Actions page).
+#   - No pull_request trigger, so Dependabot never starts CI.
 #
 # The runner (doodlemanage-foliolum, label tdp-linux) and how the toolchain is installed and cached:
 # .github/actions/rust-toolchain.
 name: CI
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -31,7 +25,6 @@ env:
 jobs:
   build-test:
     name: Build and test
-    if: github.actor == github.repository_owner
     runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
     # A cold runner (no toolchain, empty cache) needs about two hours; a warm one far less.
     timeout-minutes: 180

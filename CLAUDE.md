@@ -1,23 +1,27 @@
 # CLAUDE.md
 
 Foliolum: a Publisher-familiar page layout app in the browser, for parishes, schools, nonprofits and
-small groups, built on the open-source DesignCraft engine. This repo is PUBLIC. Its marketing and guide
-sites live in the private repo `doodlemania2/foliolum-site`.
+small groups, built on the open-source DesignCraft engine. Its marketing and guide sites live in the
+private repo `doodlemania2/foliolum-site`.
+
+**Where it lives (TDP-661, Derek 2026-12-04):** Forgejo,
+`https://git.cluster.thedoodleproject.net/doodlemania2/foliolum` (LAN and tailnet only; `fj` instead of
+`gh`, see K3s `scripts/forgejo-client/README.md`). Issues, PRs and CI are there. GitHub
+(`github.com/doodlemania2/foliolum`) is a **public, read-only mirror** that Forgejo pushes to: Actions
+and issues are off there. Never push to GitHub or open anything there. The code is still public and
+open source, so everything committed here is published.
 
 ## Rules
 
 - **Trunk is `main`.** One work stream gets one branch and one PR. Commit locally in small steps and push
   once, when the work is done.
-- **CI runs only on our self-hosted runners, never on GitHub-hosted ones, not even as a fallback**, even
-  though the repo is public. Use `runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}` (the Linux tier on
-  doodlemanage). Never target a `--docker` runner from this repo.
-- **Fork PRs never reach a self-hosted runner with anything privileged.** Use `pull_request` (never
-  `pull_request_target`) only for unprivileged checks, with the Dependabot guard
-  `if: github.event.pull_request.user.login != 'dependabot[bot]'` on every job, and rely on the repo
-  setting "require approval for all external contributors". Anything that holds a secret or writes
-  somewhere runs on push to `main` or `workflow_dispatch` only.
-- **Dependabot PRs are notices, never CI runs.** Push triggers are limited to `main`.
-- **Secrets never go in git.** They live in GitHub Actions secrets or OpenBao; reference them by name.
+- **CI runs on Forgejo's runners** (K3s registers them): `runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}`
+  for builds and tests. Never target a `--docker` runner from this repo.
+- **CI on a branch:** `fj run dispatch foliolum ci.yml <branch>`. On `main`, `deploy.yml` calls `ci.yml` on every
+  push and deploys only if it passes (Forgejo has no `workflow_run`).
+- **Secrets never go in git.** They live in Forgejo Actions secrets or OpenBao; reference them by name.
+  Forgejo refuses names starting `FORGEJO_`, `GITEA_` or `GITHUB_` (the registry login is
+  `FLEET_REGISTRY_*`).
 - **No "Claude Code"** text, footer or session link in any PR, issue or comment.
 - **Maintain `presence/features.json`** (fleet presence standard; schema in the public repo
   `doodlemania2/fleet-presence-dispatch`, `schemas/features.schema.json`). Add a feature as `building`
