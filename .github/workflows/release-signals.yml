@@ -36,7 +36,7 @@ concurrency:
 jobs:
   signals:
     # Private repo: our runners only. Public repo: ubuntu-latest is fine (fleet rule, 2026-11-30).
-    runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
     timeout-minutes: 5
     env:
       PROPERTY: foliolum                      # id in TDPPublic social/products.json and features.schema.json
