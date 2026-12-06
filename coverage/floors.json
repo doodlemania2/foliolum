@@ -1,0 +1,21 @@
+{
+  "branch_metric": "region",
+  "floors": {},
+  "measured": false,
+  "milestones": [
+    {
+      "date": "2026-12-31",
+      "target": 70
+    },
+    {
+      "date": "2027-02-28",
+      "target": 78
+    },
+    {
+      "date": "2027-04-30",
+      "target": 85
+    }
+  ],
+  "note": "Not measured yet: CI measures once, `cargo xtask coverage` prints the floors to paste, and measured becomes true.",
+  "target": 85
+}
