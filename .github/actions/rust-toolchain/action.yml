@@ -18,6 +18,12 @@ inputs:
   trunk-version:
     description: trunk version
     default: "0.22.1"
+  llvm-cov:
+    description: "true to install cargo-llvm-cov and the llvm-tools-preview component (the coverage job)"
+    default: "false"
+  llvm-cov-version:
+    description: cargo-llvm-cov version
+    default: "0.9.3"
 runs:
   using: composite
   steps:
@@ -70,3 +76,18 @@ runs:
           cargo install trunk --version "$TRUNK_VERSION" --locked
         fi
         rustc -V; cargo -V; trunk -V
+
+    # Pinned and --locked, built from crates.io; skipped when that version is already under $CARGO_HOME
+    # (the foliolum-cache volume keeps it between jobs), so only the first run pays for the build.
+    - name: cargo-llvm-cov and llvm-tools-preview
+      if: inputs.llvm-cov == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.llvm-cov-version }}
+      run: |
+        set -euo pipefail
+        rustup component add llvm-tools-preview
+        if ! cargo llvm-cov --version 2>/dev/null | grep -qF "cargo-llvm-cov ${VERSION}"; then
+          cargo install --locked --version "${VERSION}" cargo-llvm-cov
+        fi
+        cargo llvm-cov --version

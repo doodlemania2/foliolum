@@ -40,11 +40,49 @@
 //! after changing the SVG; a test fails until you do.
 //!
 //! Exit codes: 0 every file passes, 1 usage or I/O error, 2 at least one file does not pass.
+//!
+//! Quality gates (quality standard sections 1, 2 and 5):
+//!
+//!   cargo xtask coverage [--update] [--branch]
+//!   cargo xtask changed-lines [--base REV] [--lcov FILE]
+//!   cargo xtask tests-ran --min N FILE
+//!   cargo xtask size [--update-grandfather]
+//!
+//! `coverage` runs `cargo llvm-cov` over the root workspace and services/foliolum-api (DesignCraft,
+//! xtask and test sources excluded) and compares per-crate line and region coverage with the floors in
+//! coverage/floors.json (coverage.rs, floors.rs). While the file says `"measured": false` it prints the
+//! floors to record and passes. Once measured, a crate below its floor, or missing from the file, fails.
+//!   --update   raise floors to floor(measured) - 2; never lowers one (without a floor record: write it)
+//!   --branch   measure branch instead of region coverage; needs a nightly toolchain
+//! It writes target/llvm-cov/lcov.info with repo-relative paths, and fails on a workspace that ran zero tests.
+//!
+//! `changed-lines` checks the lines a change adds or modifies against that lcov file (changed.rs): at
+//! least 85% of the executable ones covered, and 80% of their branches when the lcov has branch data.
+//! Tests, xtask, DesignCraft, scripts and config are not counted. --base defaults to origin/main.
+//!
+//! `tests-ran` reads cargo test or llvm-cov output from FILE and fails when fewer than N tests ran, none
+//! ran, or a test binary failed (tests_ran.rs). Prints the count.
+//!
+//! `size` enforces the size caps on non-test source: file 500 lines, function 80 lines, cognitive
+//! complexity 10 (size.rs; clippy supplies the last two, thresholds in clippy.toml). Offenders from before
+//! the gate are in size-grandfather.txt, which only shrinks: a new offender fails, an entry that no longer
+//! offends fails until removed, and --update-grandfather removes those entries (it never adds one).
+//! Exit codes for these four: 0 passes, 2 a gate failed, 1 usage or tool error.
+mod changed;
+mod changed_lines;
+mod clippy_json;
+mod coverage;
+mod covsummary;
 mod favicon;
+mod floors;
 mod gate;
 mod pubwork;
+mod quality;
 mod review;
+mod size;
 mod synth;
+mod testcode;
+mod tests_ran;
 mod truth;
 
 use std::path::{Path, PathBuf};
@@ -103,9 +141,10 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some(cmd @ ("coverage" | "changed-lines" | "tests-ran" | "size")) => quality::dispatch(cmd, args),
         _ => {
             eprintln!(
-                "usage: cargo xtask gate [--set NAME] [--names] [--record] [--out DIR] [--verdicts FILE] [--system-fonts] [--no-review] PATH...\n       cargo xtask synth [--count N] [--seed S] OUT\n       cargo xtask demo OUT\n       cargo xtask review [--out DIR] [--verdicts FILE] [--refs DIR]... SET...\n       cargo xtask favicon"
+                "usage: cargo xtask coverage [--update] [--branch]\n       cargo xtask changed-lines [--base REV] [--lcov FILE]\n       cargo xtask tests-ran --min N FILE\n       cargo xtask size [--update-grandfather]\n       cargo xtask gate [--set NAME] [--names] [--record] [--out DIR] [--verdicts FILE] [--system-fonts] [--no-review] PATH...\n       cargo xtask synth [--count N] [--seed S] OUT\n       cargo xtask demo OUT\n       cargo xtask review [--out DIR] [--verdicts FILE] [--refs DIR]... SET...\n       cargo xtask favicon"
             );
             ExitCode::from(1)
         }
