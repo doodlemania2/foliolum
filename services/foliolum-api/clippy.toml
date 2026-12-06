@@ -1,0 +1,3 @@
+# Size caps (quality standard section 5), read by `cargo xtask size`; the lints are off in a normal clippy run.
+cognitive-complexity-threshold = 10
+too-many-lines-threshold = 80
