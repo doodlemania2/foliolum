@@ -1,0 +1,79 @@
+# cargo-deny policy (TDP-798). One file for both Cargo workspaces:
+#   cargo deny --locked check                                                  (root workspace)
+#   cargo deny --locked --manifest-path services/foliolum-api/Cargo.toml check (the API's own workspace)
+# Needs upstream/designcraft first (fork/fetch.sh) for the root workspace.
+# Adding a licence, source or ignore is a decision: say why in the commit.
+
+[graph]
+all-features = true
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "wasm32-unknown-unknown", # the browser build (apps/foliolum-web)
+]
+
+[advisories]
+unmaintained = "all"
+yanked = "deny"
+# Every ignore needs an id, a reason and a review-by date.
+ignore = [
+    # Root workspace: unmaintained crates reached only through DesignCraft, egui, winit and their forks. Not vulnerabilities.
+    # cargo-deny has no expiry field, so each reason carries a review-by date. Both workspaces share this file, so each
+# run reports the other's ignores as 'advisory-not-detected' and 'license-exception-not-encountered': expected.
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; build-time macro only, pulled in through designcraft-engine. Not a vulnerability. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; used by designcraft-engine's font and SVG stack. Replacement is a DesignCraft migration, not ours. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is unmaintained; DesignCraft's text shaping (harfrust is the successor). Not ours to swap. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained (merged into zbus 6); reached via accesskit_winit under egui-winit (Linux accessibility) on the pinned zbus 5 line. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained (merged into zbus 6); same zbus 5 line as RUSTSEC-2026-0370. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained (merged into zbus 6); same zbus 5 line as RUSTSEC-2026-0370. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is flagged unmaintained; reached through DesignCraft's dependencies, no safe upgrade. Not a vulnerability. Review by 2027-03-01." },
+    # services/foliolum-api: all three come in through jsonwebtoken's rust_crypto backend; the API only verifies tokens.
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 Marvin timing attack on private-key operations. The API only verifies RS256 signatures with public keys; the one private key is made at test time in dev-dependencies. No fixed release exists. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 timing variability, via p256/p384 under jsonwebtoken (public-key verification only). Fix needs RustCrypto 0.14+ in jsonwebtoken. Review by 2027-03-01." },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend only (nightly builds on AVX-512 CPUs); our images build on stable. Fix 5.1.0 is blocked by ed25519-dalek via jsonwebtoken. Review by 2027-03-01." },
+]
+
+[licenses]
+# Permissive licences only. No GPL, LGPL or AGPL.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0", # webpki-root-certs / webpki-roots (CA list data, permissive)
+]
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+# Font and image-codec licences that apply to one crate each. Permissive; recorded here on purpose.
+exceptions = [
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] }, # egui's built-in fonts (OFL and UFL come from the font files)
+    { crate = "jpeg-encoder", allow = ["IJG"] }, # the IJG licence is BSD-like, with an advertising clause satisfied by NOTICE credit
+]
+
+[bans]
+multiple-versions = "warn"
+# Not "deny": DesignCraft's crates are not publish = false, so cargo-deny reads their `workspace = true` path
+# dependencies as wildcards (we cannot edit them). Our own crates are publish = false.
+wildcards = "warn"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Exactly the forks DesignCraft's [patch.crates-io] and its own dependencies resolve to (all pinned by rev in Cargo.lock).
+allow-git = [
+    "https://github.com/storytold/craft-libs",
+    "https://github.com/storytold/egui.git",
+    "https://github.com/storytold/winit.git",
+    "https://github.com/storytold/vectorcraft.git",
+    "https://github.com/storytold/indd-utils",
+    "https://github.com/storytold/winprint.rs",
+]

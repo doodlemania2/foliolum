@@ -1,0 +1,26 @@
+# Known public values for scripts/pii-scan.py. One entry per line, always with a reason after '#'.
+#
+#   value          allows exactly that matched text (case-insensitive), wherever it appears
+#   @domain.tld    allows every email address at that domain
+#
+# The scan reports the matched text of an email or phone number, so copy it from the report. Secret-like
+# hits are never printed and are not allowlisted here: fix the file, or the line must carry the marker
+# 'scan:allow' with a comment saying why.
+# Adding a value is a decision: it is published with the repo, so it must already be public.
+
+# --- email ---------------------------------------------------------------------------------------------
+help@thedoodleproject.com   # public support address of The Doodle Project, named in docs and on the site
+@example.org                # RFC 2606 reserved domain, used as test data
+@example.com                # RFC 2606 reserved domain, used as test data
+office@yourparish.org       # placeholder text in the starter templates (apps/foliolum-web/src/starters.rs)
+a@b.org                     # synthetic address in unit tests
+b@c.org                     # synthetic address in unit tests
+a.b@c.org                   # synthetic address in unit tests
+something@something.something  # synthetic address in unit tests
+@users.noreply.github.com   # GitHub's noreply form for commit authors
+
+# --- phone ---------------------------------------------------------------------------------------------
+(555) 555-0100              # 555-01xx is the North American range reserved for fiction; starter template placeholder
+(555) 555-0101              # same reserved fictional range
+(555) 555-0102              # same reserved fictional range
+(555) 555-0103              # same reserved fictional range

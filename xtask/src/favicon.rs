@@ -2,7 +2,9 @@
 //! marketing site uses) so the two never drift apart. Browsers that take an SVG icon use the SVG; the
 //! ICO is for the rest and for the `/favicon.ico` request browsers make on their own.
 //!
-//! The ICO holds 16, 32 and 48 px PNGs (PNG-in-ICO, which every current browser reads).
+//! The ICO holds 16, 32 and 48 px PNGs (PNG-in-ICO, which every current browser reads). Beside it goes
+//! `apple-touch-icon.png`, the 180 px PNG phones use for a home-screen shortcut (fleet presence standard,
+//! hosting conventions: favicon).
 
 use std::path::Path;
 
@@ -10,6 +12,9 @@ use resvg::tiny_skia::Pixmap;
 
 /// The sizes inside the ICO, smallest first.
 pub const SIZES: [u32; 3] = [16, 32, 48];
+
+/// The side of `apple-touch-icon.png`.
+pub const TOUCH: u32 = 180;
 
 /// `svg` drawn at `size`×`size` pixels.
 pub fn render(svg: &[u8], size: u32) -> Result<Pixmap, String> {
@@ -61,11 +66,15 @@ fn ico_images(ico: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
         .collect()
 }
 
-/// Renders `svg_path` into an ICO at `ico_path`.
-pub fn write(svg_path: &Path, ico_path: &Path) -> Result<(), String> {
-    let svg = std::fs::read(svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
-    let pngs = SIZES.iter().map(|&s| Ok((s, render(&svg, s)?.encode_png().map_err(|e| e.to_string())?))).collect::<Result<Vec<_>, String>>()?;
-    std::fs::write(ico_path, ico(&pngs)).map_err(|e| format!("{}: {e}", ico_path.display()))
+/// Renders `dir/favicon.svg` into `dir/favicon.ico` and `dir/apple-touch-icon.png`.
+pub fn write(dir: &Path) -> Result<(), String> {
+    let svg_path = dir.join("favicon.svg");
+    let svg = std::fs::read(&svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
+    let png = |s: u32| render(&svg, s)?.encode_png().map_err(|e| e.to_string());
+    let pngs = SIZES.iter().map(|&s| Ok((s, png(s)?))).collect::<Result<Vec<_>, String>>()?;
+    let put = |name: &str, bytes: Vec<u8>| std::fs::write(dir.join(name), bytes).map_err(|e| format!("{name}: {e}"));
+    put("favicon.ico", ico(&pngs))?;
+    put("apple-touch-icon.png", png(TOUCH)?)
 }
 
 #[cfg(test)]
@@ -93,6 +102,16 @@ mod tests {
             // Not blank: the mark covers most of the square.
             assert!(have.pixels().iter().filter(|p| p.alpha() == 255).count() as u32 > size * size / 2);
         }
+    }
+
+    #[test]
+    fn the_committed_touch_icon_is_the_svg_rendered() {
+        let svg = std::fs::read(web().join("favicon.svg")).unwrap();
+        let have = Pixmap::decode_png(&std::fs::read(web().join("apple-touch-icon.png")).unwrap()).unwrap();
+        let want = render(&svg, TOUCH).unwrap();
+        assert_eq!((have.width(), have.height()), (TOUCH, TOUCH));
+        let worst = have.data().iter().zip(want.data()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 2, "apple-touch-icon.png differs from favicon.svg by {worst}: run cargo xtask favicon");
     }
 
     #[test]

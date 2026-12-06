@@ -1,0 +1,46 @@
+{
+  "branch_metric": "region",
+  "floors": {
+    "foliolum-api": {
+      "branch": 51,
+      "line": 51
+    },
+    "foliolum-cli": {
+      "branch": 0,
+      "line": 0
+    },
+    "foliolum-fonts": {
+      "branch": 92,
+      "line": 92
+    },
+    "foliolum-pub": {
+      "branch": 83,
+      "line": 85
+    },
+    "foliolum-shell": {
+      "branch": 78,
+      "line": 74
+    },
+    "foliolum-web": {
+      "branch": 84,
+      "line": 83
+    }
+  },
+  "measured": true,
+  "milestones": [
+    {
+      "date": "2026-12-31",
+      "target": 70
+    },
+    {
+      "date": "2027-02-28",
+      "target": 78
+    },
+    {
+      "date": "2027-04-30",
+      "target": 85
+    }
+  ],
+  "note": "Per-crate floors: floor(measured) - 2, never below 0. They only rise (guard tests in xtask). Raise with `cargo xtask coverage --update`; the raise rides the next real change.",
+  "target": 85
+}

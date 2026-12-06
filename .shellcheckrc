@@ -1,0 +1,2 @@
+# shellcheck (TDP-798): follow `source` directives, e.g. fork/fetch.sh reading fork/pins.env.
+external-sources=true
