@@ -1,0 +1,53 @@
+# OSV-Scanner config (TDP-798). Every [[IgnoredVulns]] entry needs an id, an ignoreUntil date and a reason.
+# The same accepted risks are in deny.toml; keep the two in step. Run:
+#   osv-scanner scan source --config osv-scanner.toml --lockfile Cargo.lock --lockfile services/foliolum-api/Cargo.lock
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+ignoreUntil = 2027-03-01
+reason = "proc-macro-error is unmaintained; build-time macro only, pulled in through designcraft-engine. Not a vulnerability. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-03-01
+reason = "ttf-parser is unmaintained; used by designcraft-engine's font and SVG stack. Replacement is a DesignCraft migration, not ours. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+ignoreUntil = 2027-03-01
+reason = "rustybuzz is unmaintained; DesignCraft's text shaping (harfrust is the successor). Not ours to swap. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-03-01
+reason = "zvariant is unmaintained (merged into zbus 6); reached via accesskit_winit under egui-winit (Linux accessibility) on the pinned zbus 5 line. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-03-01
+reason = "zbus_names is unmaintained (merged into zbus 6); same zbus 5 line as RUSTSEC-2026-0370. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-03-01
+reason = "zvariant_derive is unmaintained (merged into zbus 6); same zbus 5 line as RUSTSEC-2026-0370. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-03-01
+reason = "chrono is flagged unmaintained; reached through DesignCraft's dependencies, no safe upgrade. Not a vulnerability. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0387"
+ignoreUntil = 2027-03-01
+reason = "crypto-bigint 0.5.5 timing variability, via p256/p384 under jsonwebtoken (public-key verification only). Fix needs RustCrypto 0.14+ in jsonwebtoken. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+ignoreUntil = 2027-03-01
+reason = "curve25519-dalek 4.1.3 AVX-512 backend only (nightly builds on AVX-512 CPUs); our images build on stable. Fix 5.1.0 is blocked by ed25519-dalek via jsonwebtoken. Review by 2027-03-01."
+
+[[IgnoredVulns]]
+id = "GHSA-c38w-74pg-36hr"
+ignoreUntil = 2027-03-01
+reason = "RUSTSEC-2023-0071 / CVE-2023-49092: rsa 0.9.10 Marvin timing attack on private-key operations. osv-scanner groups the aliases and matches this id. The API only verifies RS256 signatures with public keys (rsa comes in through jsonwebtoken); the one private key is made at test time in dev-dependencies. Fix 0.10.0 is not what jsonwebtoken uses. Review by 2027-03-01."
