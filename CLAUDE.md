@@ -34,6 +34,15 @@ open source, so everything committed here is published.
   `fork/patches/`, and our code in our own crates. Adopting a newer upstream goes through the `fork-sync` skill
   and is Derek's call each time. No upstream PRs or comments on `storytold/designcraft` for now.
 - **Never ship ArtCraft marks.** DesignCraft's brand assets are trademarks; credit only in plain text.
+- **Quality gates (fleet standard, TDP-798; tdp-agent-skills `standards/quality.md`).** CI's `ci-ok` needs them
+  all:
+  - Coverage floors per crate in `coverage/floors.json` only rise. `cargo xtask coverage --update` ratchets them and
+    rides the next real change. Lowering one needs Derek's yes.
+  - Changed lines need 85% coverage.
+  - Size caps (file 500, function 80, complexity 10): `size-grandfather.txt` only shrinks, so split new code instead.
+  - Scans: cargo-deny (`deny.toml`), OSV (`osv-scanner.toml`), gitleaks, `scripts/pii-scan.py`, Semgrep, shellcheck
+    and hadolint. An ignore needs a reason and a review date.
+  - Every new feature gets `/security-review` before its PR, recorded under `## Security scan` in the PR body.
 - **Shared m4 Mac:** every build runs at `nice -n 15` with `CARGO_BUILD_JOBS=4`, one at a time.
 
 ## Worktrees
