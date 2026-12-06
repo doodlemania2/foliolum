@@ -216,6 +216,12 @@ jobs:
       - name: Semgrep OSS (pinned, in a venv)
         run: |
           set -euo pipefail
+          # The job image has python3 but no venv module (K3s, 2026-12-06).
+          if ! python3 -c 'import ensurepip' 2>/dev/null; then
+            sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
+            $sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+            $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-venv
+          fi
           python3 -m venv "$RUNNER_TEMP/semgrep"
           "$RUNNER_TEMP/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
           "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/rust --config p/secrets \
