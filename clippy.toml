@@ -3,4 +3,6 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
-cognitive-complexity-threshold = 30
+# Size caps (quality standard section 5), read by `cargo xtask size`: the lints are off in a normal clippy run.
+cognitive-complexity-threshold = 10
+too-many-lines-threshold = 80
