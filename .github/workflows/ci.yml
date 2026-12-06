@@ -143,7 +143,7 @@ jobs:
           cargo xtask synth fixtures/stress
           cargo xtask gate --set stress --names --no-review fixtures/stress
 
-      - name: Backend (services/foliolum-api) format, clippy and tests
+      - name: Backend (services/foliolum-api) format and clippy
         working-directory: services/foliolum-api
         # tests/pg.rs needs a Postgres (README.md) and skips; the API tests run on the in-memory store.
         # Its tests ran under coverage above.
