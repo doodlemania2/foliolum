@@ -87,7 +87,8 @@ runs:
       run: |
         set -euo pipefail
         rustup component add llvm-tools-preview
-        if ! cargo llvm-cov --version 2>/dev/null | grep -qF "cargo-llvm-cov ${VERSION}"; then
+        have="$(cargo llvm-cov --version 2>/dev/null || true)"
+        if [[ "$have" != "cargo-llvm-cov ${VERSION}" ]]; then
           cargo install --locked --version "${VERSION}" cargo-llvm-cov
         fi
         cargo llvm-cov --version

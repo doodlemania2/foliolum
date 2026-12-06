@@ -4,4 +4,5 @@ self-hosted-runner:
     - tdp-linux
     - tdp-windows
     - tdp-build-foliolum
+    - tdp-k3s-foliolum
     - edge-deploy-foliolum-app

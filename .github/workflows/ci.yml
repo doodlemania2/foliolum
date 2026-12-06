@@ -7,8 +7,13 @@
 #   - To check a branch before merging: fj run dispatch foliolum ci.yml <branch> (or the Actions page).
 #   - No pull_request trigger, so Dependabot never starts CI.
 #
-# The runner (doodlemanage-foliolum, label tdp-linux) and how the toolchain is installed and cached:
-# .github/actions/rust-toolchain.
+# The fleet quality standard (tdp-agent-skills standards/quality.md, TDP-798): coverage floors that only
+# rise (coverage/floors.json), changed-line coverage at 85 line (region where stable has no branch data),
+# the size caps (size-grandfather.txt only shrinks), cargo-deny, gitleaks, the PII scan, Semgrep,
+# OSV-Scanner, shellcheck and hadolint. One `ci-ok` job reports them all.
+#
+# Runners: the Rust jobs on tdp-linux (amd64, foliolum-cache volume; .github/actions/rust-toolchain); the
+# light scans on RUNNER_LIGHT (tdp-k3s-foliolum).
 name: CI
 
 on:
@@ -32,13 +37,17 @@ jobs:
     container:
       image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
       options: -v foliolum-cache:/home/runner/.cache
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history: changed-line coverage diffs against the base, and the floors guard reads main's.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/rust-toolchain
+        with:
+          llvm-cov: "true"
 
       - name: DesignCraft at the pin, our patches, bundled fonts
         run: fork/fetch.sh
@@ -48,6 +57,25 @@ jobs:
 
       - name: Clippy (native)
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Size caps (file 500, function 80, complexity 10; size-grandfather.txt only shrinks)
+        run: cargo xtask size
+
+      - name: cargo-deny (advisories, bans, licences, sources), both workspaces
+        env:
+          CARGO_DENY_VERSION: 0.22.3
+          CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          set -euo pipefail
+          name="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          tmp="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "$tmp/cargo-deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  $tmp/cargo-deny.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/cargo-deny.tar.gz" -C "$tmp" --strip-components 1 "${name}/cargo-deny"
+          "$tmp/cargo-deny" --locked check
+          "$tmp/cargo-deny" --locked --manifest-path services/foliolum-api/Cargo.toml check
+          rm -rf "$tmp"
 
       - name: Gate fixtures (pubsmith, dev22 and Pubwork's reader, pinned)
         run: gate/fetch-fixtures.sh
@@ -72,9 +100,24 @@ jobs:
           "$dir/bin/node" --version
           echo "FOLIOLUM_NODE=$dir/bin/node" >> "$GITHUB_ENV"
 
-      - name: Tests
-        # After the fixtures and Node: one gate test runs Pubwork's reader.
-        run: cargo test --workspace
+      - name: Tests with coverage floors, both workspaces
+        # After the fixtures and Node: one gate test runs Pubwork's reader. Runs every test of the root
+        # workspace and services/foliolum-api under llvm-cov, fails on a workspace that ran zero tests or a
+        # crate below its floor (coverage/floors.json), and writes the lcov file changed-lines reads.
+        run: cargo xtask coverage
+
+      - name: Changed-line coverage (85%)
+        # On main (deploy.yml) the base is the commit before the push; on a branch run, origin/main.
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base="origin/main"
+          if [[ "${GITHUB_REF}" == "refs/heads/main" && -n "${BEFORE:-}" && "${BEFORE}" != 0000000000000000000000000000000000000000 ]]; then
+            base="${BEFORE}"
+          fi
+          echo "base: ${base}"
+          cargo xtask changed-lines --base "${base}"
 
       - name: Gate machine checks, pubsmith (opens, complete, exports)
         # Every pubsmith file must open, match Publisher's layout export and export a print PDF. The
@@ -102,12 +145,11 @@ jobs:
 
       - name: Backend (services/foliolum-api) format, clippy and tests
         working-directory: services/foliolum-api
-        # tests/pg.rs needs a Postgres (README.md) and skips here; the API tests run on the
-        # in-memory store.
+        # tests/pg.rs needs a Postgres (README.md) and skips; the API tests run on the in-memory store.
+        # Its tests ran under coverage above.
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
 
       - name: Clippy (web)
         run: cargo clippy -p foliolum-web --target wasm32-unknown-unknown -- -D warnings
@@ -124,3 +166,151 @@ jobs:
         run: |
           trunk build --release false
           ls -l ../../dist/web/*.wasm
+
+  # gitleaks over the commits this run adds, then the PII and secret scan over the tracked files.
+  secrets:
+    name: Secrets and PII
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks (checksum pinned)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "$tmp/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
+          range="origin/main..HEAD"
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            range="HEAD~1..HEAD"
+            if [[ -n "${BEFORE:-}" && "${BEFORE}" != 0000000000000000000000000000000000000000 ]]; then range="${BEFORE}..HEAD"; fi
+          fi
+          echo "range: ${range}"
+          "$tmp/gitleaks" git --config .gitleaks.toml --redact --no-banner --log-opts="${range}" .
+      - name: PII and secret scan (self-test first, so a scan that cannot fail does not pass)
+        run: |
+          python3 -I scripts/pii-scan.py --self-test
+          python3 -I scripts/pii-scan.py
+
+  # Semgrep OSS: blocking on ERROR, the rest printed. Rules are fetched; nothing is uploaded.
+  semgrep:
+    name: Semgrep
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
+    timeout-minutes: 20
+    env:
+      SEMGREP_VERSION: 1.188.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Semgrep OSS (pinned, in a venv)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --config p/rust --config p/secrets \
+            --json --output semgrep.json .
+      - name: Semgrep findings (fails on ERROR, or on a scan of zero files)
+        run: |
+          python3 -I -c '
+          import json, sys
+          try:
+              d = json.load(open("semgrep.json"))
+          except (OSError, ValueError) as e:
+              sys.exit("no readable semgrep.json: %s" % e)
+          paths = d.get("paths", {}).get("scanned", [])
+          for r in d.get("results", []):
+              print("%s %s:%s [%s]" % (r["check_id"], r["path"], r["start"]["line"], r["extra"]["severity"]))
+          errors = [r for r in d.get("results", []) if r["extra"]["severity"] == "ERROR"]
+          print("semgrep: %d findings (%d ERROR) over %d files" % (len(d.get("results", [])), len(errors), len(paths)))
+          sys.exit(1 if errors or not paths else 0)
+          '
+
+  # Known vulnerabilities in both lockfiles (osv-scanner.toml names the accepted ones, with reasons).
+  osv:
+    name: OSV-Scanner
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
+    timeout-minutes: 10
+    env:
+      OSV_VERSION: 2.7.1
+      OSV_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: osv-scanner (checksum pinned)
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/osv-scanner"
+          curl -fsSL --retry 3 -o "$bin" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  $bin" | sha256sum -c -
+          chmod +x "$bin"
+          "$bin" scan source --config osv-scanner.toml --lockfile Cargo.lock --lockfile services/foliolum-api/Cargo.lock
+
+  # shellcheck over every tracked shell script, hadolint over every Dockerfile.
+  scripts:
+    name: shellcheck and hadolint
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
+    timeout-minutes: 10
+    env:
+      HADOLINT_VERSION: 2.15.1
+      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null; then
+            sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
+            $sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+            $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends shellcheck
+          fi
+          mapfile -t files < <(git ls-files '*.sh')
+          ((${#files[@]})) || { echo "no shell scripts found" >&2; exit 1; }
+          echo "shellcheck: ${#files[@]} scripts"
+          shellcheck --severity=style "${files[@]}"
+      - name: hadolint (checksum pinned)
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/hadolint"
+          curl -fsSL --retry 3 -o "$bin" \
+            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  $bin" | sha256sum -c -
+          chmod +x "$bin"
+          mapfile -t files < <(git ls-files '*Dockerfile*')
+          ((${#files[@]})) || { echo "no Dockerfiles found" >&2; exit 1; }
+          echo "hadolint: ${files[*]}"
+          "$bin" "${files[@]}"
+
+  # The one check that says everything passed. A skipped or cancelled job counts as a failure.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [build-test, secrets, semgrep, osv, scripts]
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          n=0
+          for r in $RESULTS; do
+            n=$((n + 1))
+            [ "$r" = success ] || { echo "a job ended as: $r" >&2; exit 1; }
+          done
+          [ "$n" -eq 5 ] || { echo "expected 5 results, got $n" >&2; exit 1; }
