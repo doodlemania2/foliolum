@@ -5,9 +5,9 @@
 #
 # Four jobs on three runners:
 #   ci      ci.yml, called: the full build and test on tdp-linux.
-#   web     on tdp-linux (doodlemanage-foliolum, the CI runner): the size-tuned web build (thin LTO,
+#   web     on tdp-linux, like CI: the size-tuned web build (thin LTO,
 #           wasm-opt -Oz) and the image's build context (deploy/image/prepare.sh), uploaded as an artifact.
-#   image   on doodlemanage-foliolum-build (host Docker socket, nothing else): builds and pushes
+#   image   on tdp-build-foliolum (doodledeutsch-build; host Docker socket, nothing else): builds and pushes
 #           foliolum-app:sha-<commit>-r<run>-<attempt> to the fleet's Forgejo registry, then
 #           smoke-tests the pushed image. The tag
 #           names the run too, so a rebuild of the same commit can never reuse a tag for new bytes
@@ -101,7 +101,7 @@ jobs:
   image:
     name: Build, push and smoke the image
     needs: web
-    runs-on: ${{ vars.BUILD_RUNNER || 'doodlemanage-foliolum-build' }}
+    runs-on: ${{ vars.BUILD_RUNNER || 'tdp-build-foliolum' }}
     timeout-minutes: 20
     # What the edge pulls: the same images, through the cache.
     outputs:
@@ -243,7 +243,7 @@ jobs:
     name: Notify ntfy of failure
     needs: [ci, web, image, deploy]
     if: failure()
-    runs-on: ${{ vars.BUILD_RUNNER || 'doodlemanage-foliolum-build' }}
+    runs-on: ${{ vars.BUILD_RUNNER || 'tdp-build-foliolum' }}
     steps:
       # A notice must never be the reason a deploy is red. The URL carries the credential, so it is
       # only ever an environment variable, never echoed.

@@ -6,7 +6,7 @@ only if CI passes. By hand: `fj run dispatch foliolum deploy.yml main`. It never
 | Step | Where | What |
 |---|---|---|
 | web | `tdp-linux` | `trunk build` with the size-tuned `web` profile, then `image/prepare.sh dist/web build/image` |
-| image | `doodlemanage-foliolum-build` | `docker build` of that context, push to `git.cluster.thedoodleproject.net/fleet/foliolum-app:sha-<commit>-r<run>-<attempt>` (the edge pulls it as `doodlemanage.tail890bc.ts.net:5004/fleet/foliolum-app:…`), `smoke-image.sh` on the pushed image |
+| image | `tdp-build-foliolum` (doodledeutsch-build) | `docker build` of that context, push to `git.cluster.thedoodleproject.net/fleet/foliolum-app:sha-<commit>-r<run>-<attempt>` (the edge pulls it as `doodlemanage.tail890bc.ts.net:5004/fleet/foliolum-app:…`), `smoke-image.sh` on the pushed image |
 | deploy | `edge-deploy-foliolum-app` | `edge-ssh sync foliolum-app-stack` with `doodlessd/`, then `edge-ssh run foliolum-app-stack deploy.sh <image>` |
 
 - **image/**: unprivileged nginx serving the web build, with gzip copies beside the large files.
