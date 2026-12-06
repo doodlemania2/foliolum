@@ -1,0 +1,8 @@
+# Semgrep (TDP-798): skip what is not ours or not source.
+# upstream/ is the DesignCraft checkout fork/fetch.sh makes; fixtures/ and gate/ are test data (public Publisher sets).
+upstream/
+fixtures/
+gate/
+target/
+dist/
+node_modules/

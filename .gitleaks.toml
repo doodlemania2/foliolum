@@ -1,0 +1,12 @@
+# gitleaks config (TDP-798). Extends the built-in ruleset; the allowlist stays minimal and every entry says why.
+# CI: gitleaks git --config .gitleaks.toml --redact --no-banner   (commits a change adds; whole history on manual runs)
+title = "foliolum"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Lockfiles hold crate checksums and git revisions, which look like high-entropy tokens but are public hashes."
+paths = [
+  '''(^|/)Cargo\.lock$''',
+]
