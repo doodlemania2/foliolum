@@ -36,7 +36,7 @@
 //!
 //!   cargo xtask favicon
 //!
-//! `favicon` renders apps/foliolum-web/favicon.svg into favicon.ico beside it (favicon.rs). Run it
+//! `favicon` renders apps/foliolum-web/favicon.svg into favicon.ico and apple-touch-icon.png beside it (favicon.rs). Run it
 //! after changing the SVG; a test fails until you do.
 //!
 //! Exit codes: 0 every file passes, 1 usage or I/O error, 2 at least one file does not pass.
@@ -130,9 +130,9 @@ fn main() -> ExitCode {
         },
         Some("favicon") => {
             let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../apps/foliolum-web");
-            match favicon::write(&web.join("favicon.svg"), &web.join("favicon.ico")) {
+            match favicon::write(&web) {
                 Ok(()) => {
-                    println!("wrote {}", web.join("favicon.ico").display());
+                    println!("wrote favicon.ico and apple-touch-icon.png in {}", web.display());
                     ExitCode::SUCCESS
                 }
                 Err(e) => {
