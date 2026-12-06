@@ -5,7 +5,8 @@
 #   deploy/smoke-image.sh <image>
 set -euo pipefail
 image="${1:?usage: smoke-image.sh <image>}"
-name="foliolum-app-smoke-$$"
+# Jobs share the host Docker, so the name carries the run as well as the shell PID.
+name="foliolum-app-smoke-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 docker run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges:true "$image" >/dev/null

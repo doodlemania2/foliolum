@@ -3,5 +3,5 @@ self-hosted-runner:
   labels:
     - tdp-linux
     - tdp-windows
-    - doodlemanage-foliolum-build
+    - tdp-build-foliolum
     - edge-deploy-foliolum-app

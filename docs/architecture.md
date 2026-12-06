@@ -227,7 +227,7 @@ The toolchain install is shared by CI and the deploy (`.github/actions/rust-tool
 (`deploy.yml`, once CI passes on a push to `main`) builds the size-tuned web app on the same runner, with thin
 LTO instead of the profile's fat LTO (fat peaks at 11.2 GB, the runner has 8; thin peaks at 3.4 GB and
 gives a 63 MB wasm instead of 55, 28 MB gzipped instead of 25), packages it
-in an nginx image on `doodlemanage-foliolum-build` and rolls it out to app.foliolum.app over edge-ssh;
+in an nginx image on `tdp-build-foliolum` and rolls it out to app.foliolum.app over edge-ssh;
 see `deploy/README.md`.
 
 ## Licensing
