@@ -238,12 +238,14 @@ jobs:
           echo "::error::${APP_URL}/ did not serve the editor"
           exit 1
 
-  # Any failure above pages ntfy. On the build runner, so a dead deploy runner still produces a notice.
+  # Any failure above pages ntfy. On the light pool, not the deploy runner, so a dead deploy runner still produces
+  # a notice. Not the one-slot build runner either: Forgejo holds even a job it will skip until a runner on its
+  # label is free, so a busy build runner kept run 35 open after a clean deploy.
   notify-failure:
     name: Notify ntfy of failure
     needs: [ci, web, image, deploy]
     if: failure()
-    runs-on: ${{ vars.BUILD_RUNNER || 'tdp-build-foliolum' }}
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
     steps:
       # A notice must never be the reason a deploy is red. The URL carries the credential, so it is
       # only ever an environment variable, never echoed.
