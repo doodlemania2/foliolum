@@ -1,0 +1,135 @@
+# Mutation testing (quality standard section 3): cargo-mutants over the tiers in mutation/tiers.toml.
+#
+#   weekly     Saturday 05:17 UTC, a full run of every tier, split into shards (one job each, serial) so
+#              each job ends well inside the runner's 3 hour cap. Report-only while a tier's floor is
+#              unmeasured (mutation/tiers.toml). Shard counts are an estimate (about 200 mutants per
+#              shard) until the first run measures them; keep the matrix below and `shards` in step (a
+#              xtask test checks it).
+#   dispatch   the same, optionally one tier.
+#   call       `mode: changed` runs only the tiers whose mutated files changed, on the changed lines
+#              (`cargo xtask mutants --changed`). TODO(TDP-798): not wired into ci.yml's ci-ok yet.
+#
+# Runs on tdp-mutation-linux (doodledeutsch-mutation, amd64): one job at a time, 3 CPUs, in the same
+# container and foliolum-cache volume as ci.yml's build-test job. Never on the shared Mac: `xtask
+# mutants` refuses to run without CI set.
+#
+# No pull_request trigger, so Dependabot never starts this.
+name: mutation
+
+on:
+  schedule:
+    - cron: "17 5 * * 6"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Run one tier only (empty: all)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      mode:
+        description: "changed: only tiers whose mutated files changed, on the changed lines"
+        type: string
+        default: changed
+      base:
+        description: Revision to diff against
+        type: string
+        default: origin/main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CI: "true"
+
+jobs:
+  changed:
+    name: Changed-line mutation
+    if: inputs.mode == 'changed' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    # The runners stop any job at 3 hours, whatever this says.
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          mutants: "true"
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        run: fork/fetch.sh
+      - name: Mutate the changed lines of the tiers a change touches
+        env:
+          BASE: ${{ inputs.base }}
+        # Reports success in seconds, with "0 tiers selected", when no mutated file changed.
+        run: cargo xtask mutants --changed --base "$BASE"
+
+  weekly:
+    name: Mutants tier ${{ matrix.tier }} shard ${{ matrix.shard }}
+    if: inputs.mode != 'changed'
+    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      # The runner has one slot.
+      max-parallel: 1
+      matrix:
+        include:
+          - { tier: 1, shard: "1/1" }
+          - { tier: 2, shard: "1/2" }
+          - { tier: 2, shard: "2/2" }
+          - { tier: 3, shard: "1/5" }
+          - { tier: 3, shard: "2/5" }
+          - { tier: 3, shard: "3/5" }
+          - { tier: 3, shard: "4/5" }
+          - { tier: 3, shard: "5/5" }
+          - { tier: 4, shard: "1/10" }
+          - { tier: 4, shard: "2/10" }
+          - { tier: 4, shard: "3/10" }
+          - { tier: 4, shard: "4/10" }
+          - { tier: 4, shard: "5/10" }
+          - { tier: 4, shard: "6/10" }
+          - { tier: 4, shard: "7/10" }
+          - { tier: 4, shard: "8/10" }
+          - { tier: 4, shard: "9/10" }
+          - { tier: 4, shard: "10/10" }
+          - { tier: 5, shard: "1/2" }
+          - { tier: 5, shard: "2/2" }
+    steps:
+      - name: Skip tiers the manual run did not ask for
+        id: pick
+        env:
+          WANT: ${{ github.event.inputs.tier }}
+          TIER: ${{ matrix.tier }}
+        run: |
+          if [ -n "${WANT:-}" ] && [ "$WANT" != "$TIER" ]; then echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pick.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+        if: steps.pick.outputs.run == 'true'
+        with:
+          mutants: "true"
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        if: steps.pick.outputs.run == 'true'
+        run: fork/fetch.sh
+      - name: cargo xtask mutants
+        if: steps.pick.outputs.run == 'true'
+        env:
+          TIER: ${{ matrix.tier }}
+          SHARD: ${{ matrix.shard }}
+        run: cargo xtask mutants --tier "$TIER" --shard "$SHARD"

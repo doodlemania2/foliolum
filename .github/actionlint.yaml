@@ -2,6 +2,7 @@
 self-hosted-runner:
   labels:
     - tdp-linux
+    - tdp-mutation-linux
     - tdp-windows
     - tdp-build-foliolum
     - tdp-k3s-foliolum
