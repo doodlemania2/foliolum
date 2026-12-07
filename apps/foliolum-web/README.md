@@ -47,7 +47,7 @@ On the shared m4: `nice -n 15 env CARGO_BUILD_JOBS=4 trunk build` (about 5 minut
 - The page around the canvas (loading screen, error panel in `src/web.rs`) follows the fleet brand rules
   (STANDARD.md requirement 8): the twelve colour tokens in `index.html`'s one inline style (values in
   `presence/brand.json`), Source Serif 4 for the name and Inter for text, from `brand-fonts/` with their
-  OFL licences (the CSP has `font-src 'self'` for them). `scripts/check-brand/check-brand.mjs --app dist/web`
+  OFL licences (the CSP has `font-src 'self'` for them). `scripts/check-brand.mjs --app dist/web` (pinned in `scripts/check-brand.sha`)
   checks it in CI. The editor itself is drawn by DesignCraft's egui; only its accent colours are ours
   (`src/main.rs`, `ACCENT`).
 

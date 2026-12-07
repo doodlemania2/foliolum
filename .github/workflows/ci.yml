@@ -215,7 +215,7 @@ jobs:
         # the one "Based on DesignCraft." line. Values come from presence/brand.json.
         run: |
           set -euo pipefail
-          "$FOLIOLUM_NODE" scripts/check-brand/check-brand.mjs --app dist/web
+          "$FOLIOLUM_NODE" scripts/check-brand.mjs --app dist/web
 
   # Mutation testing on the changed lines of the tiers a push touches (mutation/tiers.toml, quality
   # standard section 3). Success in seconds when no mutated file changed; past ~110 mutants it tests an

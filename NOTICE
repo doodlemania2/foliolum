@@ -28,7 +28,7 @@ source and license.
 - apps/foliolum-web/brand-fonts: Source Serif 4 (SemiBold) and Inter (Regular) woff2 files (latin subsets)
   copied from the Foliolum site, for the loading screen, under the SIL Open Font License 1.1
   (OFL-Source-Serif-4.txt and OFL-Inter.txt beside them).
-- scripts/check-brand: the fleet's brand checker (fleet-presence STANDARD.md requirement 8), copied from
-  The Doodle Project's foliolum-site repository, same owner.
+- scripts/check-brand.mjs: the fleet brand checker (fleet-presence kits/brand, STANDARD.md requirement 8), copied from
+  The Doodle Project's fleet-presence repository, same owner (the commit is in scripts/check-brand.sha).
 - xtask/src/truth.rs: the scoring from NiftyDesign's crates/pub/tests/corpus.rs, Copyright (c) 2026
   srt8hellcat2-ui, MIT OR Apache-2.0.
