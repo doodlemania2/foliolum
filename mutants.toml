@@ -8,3 +8,8 @@ exclude_globs = ["xtask/**", "upstream/**", "**/tests/**", "**/benches/**", "**/
 # Image and font decoding tests can be slow; give mutants room before calling a timeout.
 timeout_multiplier = 3.0
 minimum_test_timeout = 30
+# Equivalent mutants: no test can tell them from the original, so they are excluded with the reason.
+exclude_re = [
+  # The JWKS refetch throttle: `<` and `<=` differ only at elapsed == exactly 60 s (run 29).
+  'replace < with <= in Verifier::key',
+]
