@@ -173,15 +173,16 @@ fn create_error_panel(document: &web_sys::Document) -> Result<(), wasm_bindgen::
     panel.set_attribute("aria-labelledby", ERROR_TITLE_ID)?;
     panel.set_attribute("aria-describedby", ERROR_MESSAGE_ID)?;
     // DOM content remains visible when the GPU can no longer paint the egui canvas.
-    let colors = designcraft_ui_egui::theme::Tokens::for_brightness(designcraft_ui_egui::theme::Brightness::Light);
-    panel.style().set_css_text(&format!(
-        "position:fixed;inset:0;z-index:1;display:none;flex-direction:column;align-items:center;justify-content:safe center;box-sizing:border-box;padding:24px;overflow:auto;background:{};color:{};font:14px system-ui,sans-serif;gap:12px;",
-        css_color(colors.app_bar), css_color(colors.text),
-    ));
+    // It takes the brand tokens of index.html's stylesheet (light and dark), not the editor's colours.
+    panel.style().set_css_text(
+        "position:fixed;inset:0;z-index:1;display:none;flex-direction:column;align-items:center;justify-content:safe center;box-sizing:border-box;padding:24px;overflow:auto;background:var(--paper);color:var(--ink);font:0.875rem/1.6 var(--sans);gap:12px;",
+    );
     for (tag, id) in [("h1", ERROR_TITLE_ID), ("p", ERROR_MESSAGE_ID), ("div", ERROR_ACTIONS_ID), ("p", ERROR_STATUS_ID), ("pre", ERROR_DETAIL_ID)] {
         let child: web_sys::HtmlElement = document.create_element(tag)?.dyn_into()?;
         child.set_id(id);
-        child.style().set_css_text("margin:0;max-width:640px;white-space:pre-wrap;overflow-wrap:anywhere;");
+        let base = "margin:0;max-width:640px;white-space:pre-wrap;overflow-wrap:anywhere;";
+        // The title is a heading, so it is set in the display face.
+        child.style().set_css_text(&if tag == "h1" { format!("{base}font:600 1.5rem/1.2 var(--serif);") } else { base.to_string() });
         if id == ERROR_ACTIONS_ID {
             child.style().set_css_text("display:flex;flex-direction:column;gap:8px;max-width:100%;");
             add_reload_control(document, &child)?;
@@ -260,18 +261,12 @@ fn add_dom_event_listener(
     Ok(())
 }
 
-fn css_color(color: egui::Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
-}
-
 fn recovery_button(document: &web_sys::Document) -> Result<web_sys::HtmlElement, wasm_bindgen::JsValue> {
     let button: web_sys::HtmlElement = document.create_element("button")?.dyn_into()?;
     button.set_attribute("type", "button")?;
-    let colors = designcraft_ui_egui::theme::Tokens::for_brightness(designcraft_ui_egui::theme::Brightness::Light);
-    button.style().set_css_text(&format!(
-        "box-sizing:border-box;max-width:100%;padding:6px 12px;border:1px solid {};border-radius:{}px;background:{};color:{};font:inherit;white-space:normal;overflow-wrap:anywhere;cursor:pointer;",
-        css_color(colors.field_border), colors.radius, css_color(colors.button), css_color(colors.text),
-    ));
+    button.style().set_css_text(
+        "box-sizing:border-box;max-width:100%;padding:6px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;white-space:normal;overflow-wrap:anywhere;cursor:pointer;",
+    );
     Ok(button)
 }
 
@@ -788,7 +783,7 @@ fn services(inbox: Inbox, ctx: egui::Context) -> Services {
             } else if request.purpose == "place" {
                 rfd::AsyncFileDialog::new().add_filter("Graphics", IMAGE_EXTS)
             } else {
-                rfd::AsyncFileDialog::new().add_filter("Publisher, DesignCraft, IDML or InDesign", DOC_EXTS)
+                rfd::AsyncFileDialog::new().add_filter("Publisher, IDML, InDesign or Foliolum files", DOC_EXTS)
             };
             // Relink to Folder: the browser's folder picker hands over every graphic in the
             // chosen folder; they arrive together, to relink in one step.
