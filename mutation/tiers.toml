@@ -1,0 +1,105 @@
+# Mutation-testing tiers (quality standard section 3), ranked by blast radius: tier 1 is the worst place
+# for a surviving mutant. Read by `cargo xtask mutants` and checked by its guard tests.
+#
+#   n             rank; lower is riskier
+#   floor         minimum percent of viable mutants the tests must catch (caught + timeout over
+#                 caught + timeout + missed). Floors only rise.
+#   measured      false until a full CI run has measured the tier. While false the floor is only a
+#                 proposal (the standard's minimum for that kind of code) and the run REPORTS, never
+#                 fails, on it. Once measured, set the floor about 5 points below the measured score.
+#   workspace     the cargo workspace the files belong to: "." or "services/foliolum-api" (its own).
+#   packages      cargo packages whose files are mutated (--package).
+#   test_packages the tests that kill this tier's mutants (--test-package). A test outside this list does
+#                 not exist to the mutation run, and nothing warns you: register the test here.
+#   shards        how many jobs the tier is split into (cargo-mutants --shard k/n). A job is cut at 3 hours.
+#                 Measured on run 29 (tier 1): about 60 s a mutant (32 s build, 22 s test) and about 20
+#                 minutes of setup a job, so about 110 mutants a shard. Keep .github/workflows/mutation.yml's
+#                 matrix in step (a test checks it).
+#   weekly        in the Saturday full run. The mutation runner has one slot shared by every repo, so the
+#                 weekly run is the tiers that fit in about 8 hours; the others run on changed lines on
+#                 every deploy-intent push, and in full by hand (workflow_dispatch with tier=N).
+#   mutate        repo-relative files or globs. A file belongs to the first tier that lists it.
+#
+# Every non-test Rust file under crates/*/src and services/foliolum-api/src must be in a tier or in
+# [[pending]] with a reason (guard test). xtask, DesignCraft (upstream/), tests, benches and generated
+# code are never mutated (mutants.toml).
+
+[[tier]]
+n = 1
+name = "api sign-in token checks"
+floor = 90
+measured = false
+workspace = "services/foliolum-api"
+packages = ["foliolum-api"]
+test_packages = ["foliolum-api"]
+shards = 1
+weekly = true
+mutate = ["services/foliolum-api/src/auth.rs"]
+
+[[tier]]
+n = 2
+name = "api parish tenancy, invites, templates and proofreading"
+floor = 85
+measured = false
+workspace = "services/foliolum-api"
+packages = ["foliolum-api"]
+test_packages = ["foliolum-api"]
+shards = 3
+weekly = true
+mutate = [
+  "services/foliolum-api/src/lib.rs",
+  "services/foliolum-api/src/store.rs",
+  "services/foliolum-api/src/proofread.rs",
+]
+
+[[tier]]
+n = 3
+name = "publication readers (untrusted .pub input)"
+floor = 85
+measured = false
+workspace = "."
+packages = ["foliolum-pub"]
+test_packages = ["foliolum-pub"]
+shards = 8
+weekly = false
+mutate = [
+  "crates/foliolum-pub/src/read.rs",
+  "crates/foliolum-pub/src/contents.rs",
+  "crates/foliolum-pub/src/escher.rs",
+  "crates/foliolum-pub/src/quill.rs",
+  "crates/foliolum-pub/src/paths.rs",
+  "crates/foliolum-pub/src/borderart.rs",
+  "crates/foliolum-pub/src/wordart.rs",
+]
+
+[[tier]]
+n = 4
+name = "publication import: layout, tables, metafiles"
+floor = 70
+measured = false
+workspace = "."
+packages = ["foliolum-pub"]
+test_packages = ["foliolum-pub"]
+shards = 17
+weekly = false
+mutate = ["crates/foliolum-pub/src/**"]
+
+[[tier]]
+n = 5
+name = "editor shell and bundled fonts"
+floor = 70
+measured = false
+workspace = "."
+packages = ["foliolum-shell", "foliolum-fonts"]
+test_packages = ["foliolum-shell", "foliolum-fonts"]
+shards = 2
+weekly = false
+mutate = ["crates/foliolum-shell/src/**", "crates/foliolum-fonts/src/**"]
+
+[[pending]]
+file = "services/foliolum-api/src/pg.rs"
+reason = "Its tests need a real Postgres (FOLIOLUM_TEST_OWNER_URL) and skip without one, so every mutant would survive. Move it to a tier once a job with a database runs it."
+
+[[pending]]
+file = "services/foliolum-api/src/main.rs"
+reason = "Process wiring (environment, listener, shutdown); no unit tests reach it."

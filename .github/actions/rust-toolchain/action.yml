@@ -24,6 +24,12 @@ inputs:
   llvm-cov-version:
     description: cargo-llvm-cov version
     default: "0.9.3"
+  mutants:
+    description: "true to install cargo-mutants (the mutation workflow; never on a developer machine)"
+    default: "false"
+  mutants-version:
+    description: cargo-mutants version
+    default: "27.1.0"
 runs:
   using: composite
   steps:
@@ -92,3 +98,17 @@ runs:
           cargo install --locked --version "${VERSION}" cargo-llvm-cov
         fi
         cargo llvm-cov --version
+
+    # Same scheme as cargo-llvm-cov: pinned, --locked, skipped when that version is already under $CARGO_HOME.
+    - name: cargo-mutants
+      if: inputs.mutants == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.mutants-version }}
+      run: |
+        set -euo pipefail
+        have="$(cargo mutants --version 2>/dev/null || true)"
+        if [[ "$have" != "cargo-mutants ${VERSION}" ]]; then
+          cargo install --locked --version "${VERSION}" cargo-mutants
+        fi
+        cargo mutants --version

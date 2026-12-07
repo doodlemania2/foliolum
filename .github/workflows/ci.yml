@@ -189,6 +189,42 @@ jobs:
           trunk build --release false
           ls -l ../../dist/web/*.wasm
 
+  # Mutation testing on the changed lines of the tiers a push touches (mutation/tiers.toml, quality
+  # standard section 3). Success in seconds when no mutated file changed; past ~110 mutants it tests an
+  # even sample so it stays inside the 3 hour cap. Report-only until a tier's floor is measured. The
+  # Saturday full run is mutation.yml.
+  mutation:
+    name: Changed-line mutation
+    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    timeout-minutes: 170
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          mutants: "true"
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        run: fork/fetch.sh
+      - name: Mutate the changed lines
+        # On main (deploy.yml) the base is the commit before the push; on a branch run, origin/main.
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base="origin/main"
+          if [[ "${GITHUB_REF}" == "refs/heads/main" && -n "${BEFORE:-}" && "${BEFORE}" != 0000000000000000000000000000000000000000 ]]; then
+            base="${BEFORE}"
+          fi
+          echo "base: ${base}"
+          cargo xtask mutants --changed --base "${base}"
+
   # gitleaks over the commits this run adds, then the PII and secret scan over the tracked files.
   secrets:
     name: Secrets and PII
@@ -327,7 +363,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [build-test, web, secrets, semgrep, osv, scripts]
+    needs: [build-test, web, mutation, secrets, semgrep, osv, scripts]
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
     timeout-minutes: 5
     steps:
@@ -341,4 +377,4 @@ jobs:
             n=$((n + 1))
             [ "$r" = success ] || { echo "a job ended as: $r" >&2; exit 1; }
           done
-          [ "$n" -eq 6 ] || { echo "expected 6 results, got $n" >&2; exit 1; }
+          [ "$n" -eq 7 ] || { echo "expected 7 results, got $n" >&2; exit 1; }

@@ -1,0 +1,10 @@
+# cargo-mutants configuration (run through `cargo xtask mutants`, which passes --config with this path).
+# Tier membership lives in mutation/tiers.toml, not here. Mutation runs in CI only (quality standard
+# section 3: never on the shared Mac); xtask refuses to run it anywhere else.
+# Each tier names its own test packages (--test-package), so tests of other crates do not run.
+test_workspace = false
+# Build tooling, test-only code and the pinned DesignCraft checkout are not product code.
+exclude_globs = ["xtask/**", "upstream/**", "**/tests/**", "**/benches/**", "**/build.rs"]
+# Image and font decoding tests can be slow; give mutants room before calling a timeout.
+timeout_multiplier = 3.0
+minimum_test_timeout = 30

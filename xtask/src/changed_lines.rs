@@ -8,7 +8,7 @@ use crate::{changed, root};
 
 /// Fails with a clear message when `base` is not a commit here (CI checks out with full history, so
 /// `origin/<base>` exists there; a shallow checkout is the usual cause).
-fn require_ref(base: &str) -> Result<(), String> {
+pub fn require_ref(base: &str) -> Result<(), String> {
     git_checked(&["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]).map(|_| ()).map_err(|e| {
         format!("base ref `{base}` does not resolve ({e}); fetch it (`git fetch origin`), check out with full history, or pass --base REV")
     })

@@ -1,0 +1,111 @@
+# Mutation testing (quality standard section 3): cargo-mutants over the tiers in mutation/tiers.toml.
+#
+#   weekly     Saturday 05:17 UTC, a full run of the tiers marked `weekly` in mutation/tiers.toml (1 and
+#              2, the API: about 8 hours), split into shards (one job each, serial) so each ends inside
+#              the runner's 3 hour cap. Report-only while a tier's floor is unmeasured. Keep the matrix
+#              below and the weekly tiers' `shards` in step (a xtask test checks it).
+#   dispatch   the weekly matrix (tier=1 or 2 picks one of its tiers), or tier=N with shard=k/n for one
+#              shard of any tier: that is how tiers 3-5 run in full, one dispatched shard at a time.
+#   changed    lives in ci.yml (job `mutation`, in ci-ok): the changed lines of the tiers a push touches.
+#
+# Runs on tdp-mutation-linux (doodledeutsch-mutation, amd64): one job at a time, 3 CPUs, in the same
+# container and foliolum-cache volume as ci.yml's build-test job. Never on the shared Mac: `xtask
+# mutants` refuses to run without CI set.
+#
+# No pull_request trigger, so Dependabot never starts this.
+name: mutation
+
+on:
+  schedule:
+    - cron: "17 5 * * 6"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "One tier only (empty: the weekly tiers). Tiers 3-5 need a shard too"
+        required: false
+        default: ""
+      shard:
+        description: "With tier: one shard k/n of it (n = its `shards` in mutation/tiers.toml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CI: "true"
+
+jobs:
+  weekly:
+    name: Mutants tier ${{ matrix.tier }} shard ${{ matrix.shard }}
+    if: "!github.event.inputs.shard"
+    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      # The runner has one slot.
+      max-parallel: 1
+      matrix:
+        include:
+          - { tier: 1, shard: "1/1" }
+          - { tier: 2, shard: "1/3" }
+          - { tier: 2, shard: "2/3" }
+          - { tier: 2, shard: "3/3" }
+    steps:
+      - name: Skip tiers the manual run did not ask for
+        id: pick
+        env:
+          WANT: ${{ github.event.inputs.tier }}
+          TIER: ${{ matrix.tier }}
+        run: |
+          if [ -n "${WANT:-}" ] && [ "$WANT" != "$TIER" ]; then echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pick.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+        if: steps.pick.outputs.run == 'true'
+        with:
+          mutants: "true"
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        if: steps.pick.outputs.run == 'true'
+        run: fork/fetch.sh
+      - name: cargo xtask mutants
+        if: steps.pick.outputs.run == 'true'
+        env:
+          TIER: ${{ matrix.tier }}
+          SHARD: ${{ matrix.shard }}
+        run: cargo xtask mutants --tier "$TIER" --shard "$SHARD"
+
+  # One shard of any tier, by hand: workflow_dispatch with tier and shard. Tiers 3-5 run in full this way.
+  shard:
+    name: Mutants tier ${{ github.event.inputs.tier }} shard ${{ github.event.inputs.shard }}
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.shard
+    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          mutants: "true"
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        run: fork/fetch.sh
+      - name: cargo xtask mutants
+        env:
+          TIER: ${{ github.event.inputs.tier }}
+          SHARD: ${{ github.event.inputs.shard }}
+        run: cargo xtask mutants --tier "$TIER" --shard "$SHARD"
