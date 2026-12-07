@@ -1,0 +1,14 @@
+{
+  "property": "foliolum",
+  "name": "Foliolum",
+  "notNames": ["Folio lum"],
+  "domain": "foliolum.app",
+  "fonts": { "display": "Source Serif 4", "body": "Inter" },
+  "light": { "brand": "#8e241e", "onBrand": "#ffffff", "accent": "#a63a31", "paper": "#fbf8f2" },
+  "dark": { "brand": "#e58a82", "onBrand": "#171a21", "accent": "#e58a82", "paper": "#171a21" },
+  "exceptions": { "darkOnly": null, "drawnWordmark": null, "fonts": [] },
+  "tagline": { "text": "", "card": "" },
+  "basedOn": "DesignCraft",
+  "description": "Page layout in your browser.",
+  "deny": { "names": ["DesignCraft", "ArtCraft"], "colours": ["#4e7bfb", "#5865f2"] }
+}
