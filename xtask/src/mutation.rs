@@ -25,8 +25,11 @@ use crate::root;
 /// Hard cap per mutant test run, in seconds: a mutant that hangs a test is then a timeout (counted as
 /// caught) instead of eating the whole 3 hour job.
 const MUTANT_TEST_TIMEOUT_SECS: &str = "180";
-/// The runner gives a job 3 CPUs (tdp-mutation-linux), so three cargo-mutants jobs.
-const JOBS: &str = "3";
+/// One cargo-mutants job. CI points CARGO_TARGET_DIR at the shared cache volume so each mutant is an
+/// incremental rebuild of one crate, not a cold DesignCraft build. Parallel jobs would share that one
+/// target directory and could run tests against a binary another job just rebuilt. Cargo still uses the
+/// runner's 3 CPUs for each build.
+const JOBS: &str = "1";
 const INSTALL: &str = "cargo install --locked --version <pinned in .github/actions/rust-toolchain> cargo-mutants";
 pub const USAGE: &str = "usage: cargo xtask mutants (--tier N [--shard K/M] | --all | --changed [--base REF] | --check) [--dry-run] [--allow-local]";
 
@@ -329,7 +332,7 @@ mod tests {
         let a = weekly_args(&c.tiers, &c.tiers[3], Some((2, 10)), "out");
         assert!(has(&a, ["--package", "foliolum-pub"]) && has(&a, ["--test-package", "foliolum-pub"]));
         assert!(has(&a, ["--file", "crates/foliolum-pub/src/**"]) && has(&a, ["--exclude", "crates/foliolum-pub/src/escher.rs"]));
-        assert!(has(&a, ["--shard", "2/10"]) && has(&a, ["--jobs", "3"]) && has(&a, ["--output", "out"]));
+        assert!(has(&a, ["--shard", "2/10"]) && has(&a, ["--jobs", "1"]) && has(&a, ["--output", "out"]));
         assert!(a.contains(&"--test-workspace=false".to_string()));
         assert!(!a.iter().any(|x| x.contains("foliolum-api")), "tier 4 never excludes the api tiers");
     }
@@ -350,7 +353,7 @@ mod tests {
         let run = changed_args(&c.tiers[3], &files, "d.diff", "out", false);
         assert!(has(&run, ["--in-diff", "d.diff"]) && has(&run, ["--file", "crates/foliolum-pub/src/tables.rs"]));
         assert_eq!(run.iter().filter(|x| *x == "--file").count(), 1);
-        assert!(!run.contains(&"--list".to_string()) && has(&run, ["--jobs", "3"]));
+        assert!(!run.contains(&"--list".to_string()) && has(&run, ["--jobs", "1"]));
         let list = changed_args(&c.tiers[3], &files, "d.diff", "out", true);
         assert!(list.contains(&"--list".to_string()) && list.contains(&"--json".to_string()) && !list.contains(&"--jobs".to_string()));
     }
