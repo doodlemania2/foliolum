@@ -80,7 +80,8 @@ mod account_web;
 const BRAND: designcraft_ui_egui::brand::Brand = designcraft_ui_egui::brand::Brand {
     name: "Foliolum",
     version: env!("CARGO_PKG_VERSION"),
-    tagline: "Page layout for people Publisher left behind: bulletins, newsletters, flyers and programs.",
+    // A plain description until Derek approves a tagline (fleet STANDARD.md 8.7; brand.json `tagline.card`).
+    tagline: "Page layout in your browser.",
     artcraft: false,
     credit: Some("Based on DesignCraft by the ArtCraft team. Not affiliated with Microsoft."),
     // The source's public copy is GitHub (a read-only mirror of Forgejo, where issues are off), so
