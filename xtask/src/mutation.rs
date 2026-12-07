@@ -30,6 +30,10 @@ const MUTANT_TEST_TIMEOUT_SECS: &str = "180";
 /// target directory and could run tests against a binary another job just rebuilt. Cargo still uses the
 /// runner's 3 CPUs for each build.
 const JOBS: &str = "1";
+/// The most mutants one changed-line job tests, shared across the tiers it selected: about 60 s each
+/// (measured, run 29) plus setup keeps the job inside the 3 hour cap, so a large diff never blocks a
+/// deploy. Past it, the run tests an even sample (`--shard 0/k`) and says so.
+const CHANGED_BUDGET: u64 = 110;
 const INSTALL: &str = "cargo install --locked --version <pinned in .github/actions/rust-toolchain> cargo-mutants";
 pub const USAGE: &str = "usage: cargo xtask mutants (--tier N [--shard K/M] | --all | --changed [--base REF] | --check) [--dry-run] [--allow-local]";
 
@@ -215,7 +219,13 @@ fn run_weekly(cfg: &Config, tier: &Tier, shard: Option<(u32, u32)>, dry: bool) -
     report(judge(tier, None, &counts(&outcomes)?, &missed))
 }
 
-fn run_changed_tier(tier: &Tier, files: &[String], merge_base: &str, dry: bool) -> Result<(), String> {
+/// The `--shard 0/k` that brings `in_scope` mutants within `budget`, or `None` when they fit.
+pub fn sample_shard(in_scope: u64, budget: u64) -> Option<u64> {
+    let budget = budget.max(1);
+    (in_scope > budget).then(|| in_scope.div_ceil(budget))
+}
+
+fn run_changed_tier(tier: &Tier, files: &[String], merge_base: &str, budget: u64, dry: bool) -> Result<(), String> {
     eprintln!("tier {} ({}): {} changed mutated file(s): {}", tier.n, tier.name, files.len(), files.join(", "));
     let out = target_dir().join("mutants").join(format!("changed-tier-{}", tier.n));
     std::fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
@@ -235,7 +245,15 @@ fn run_changed_tier(tier: &Tier, files: &[String], merge_base: &str, dry: bool) 
         eprintln!("tier {}: NO MUTANTS on the changed lines (comments, docs or declarations only); nothing to test", tier.n);
         return Ok(());
     }
-    let (outcomes, missed) = execute(tier, &changed_args(tier, files, &diff, &out_s, false), &out.join("run"))?;
+    let mut args = changed_args(tier, files, &diff, &out_s, false);
+    if let Some(k) = sample_shard(in_scope as u64, budget) {
+        eprintln!(
+            "tier {}: {in_scope} mutants on the changed lines, over this job's budget of {budget}: testing an even sample, 1 in {k} (--shard 0/{k})",
+            tier.n
+        );
+        args.extend(["--shard".to_string(), format!("0/{k}")]);
+    }
+    let (outcomes, missed) = execute(tier, &args, &out.join("run"))?;
     report(judge(tier, Some(in_scope), &counts(&outcomes)?, &missed))
 }
 
@@ -254,7 +272,8 @@ fn run_changed(cfg: &Config, base: &str, dry: bool) -> Result<(), String> {
         return Ok(());
     }
     eprintln!("mutation: {} tier(s) selected: {:?}", selected.len(), selected.iter().map(|(t, _)| t.n).collect::<Vec<_>>());
-    let failures: Vec<String> = selected.iter().filter_map(|(t, files)| run_changed_tier(t, files, &mb, dry).err()).collect();
+    let budget = CHANGED_BUDGET / selected.len() as u64;
+    let failures: Vec<String> = selected.iter().filter_map(|(t, files)| run_changed_tier(t, files, &mb, budget, dry).err()).collect();
     if failures.is_empty() { Ok(()) } else { Err(failures.join("\n")) }
 }
 
@@ -395,15 +414,24 @@ mod tests {
     }
 
     #[test]
+    fn a_large_diff_is_sampled_to_the_budget() {
+        assert_eq!(sample_shard(0, 110), None);
+        assert_eq!(sample_shard(110, 110), None);
+        assert_eq!(sample_shard(111, 110), Some(2));
+        assert_eq!(sample_shard(1818, 55), Some(34));
+        assert_eq!(sample_shard(5, 0), Some(5), "a zero budget still tests one mutant");
+    }
+
+    #[test]
     fn weekly_selection_covers_all_one_tier_or_one_shard() {
         let c = cfg();
         assert_eq!(select_weekly(&c, None, None, true).unwrap().len(), 5);
-        let one = select_weekly(&c, Some(3), Some("2/5"), false).unwrap();
-        assert_eq!((one[0].0.n, one[0].1), (3, Some((2, 5))));
+        let one = select_weekly(&c, Some(3), Some("2/8"), false).unwrap();
+        assert_eq!((one[0].0.n, one[0].1), (3, Some((2, 8))));
         assert_eq!(select_weekly(&c, Some(1), None, false).unwrap()[0].1, None);
         assert!(select_weekly(&c, None, None, false).is_err());
         assert!(select_weekly(&c, Some(9), None, false).is_err());
-        assert!(select_weekly(&c, Some(3), Some("2/4"), false).is_err());
+        assert!(select_weekly(&c, Some(3), Some("2/5"), false).is_err());
     }
 
     #[test]

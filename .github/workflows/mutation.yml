@@ -1,13 +1,12 @@
 # Mutation testing (quality standard section 3): cargo-mutants over the tiers in mutation/tiers.toml.
 #
-#   weekly     Saturday 05:17 UTC, a full run of every tier, split into shards (one job each, serial) so
-#              each job ends well inside the runner's 3 hour cap. Report-only while a tier's floor is
-#              unmeasured (mutation/tiers.toml). Shard counts are an estimate (about 200 mutants per
-#              shard) until the first run measures them; keep the matrix below and `shards` in step (a
-#              xtask test checks it).
-#   dispatch   the same, optionally one tier.
-#   call       `mode: changed` runs only the tiers whose mutated files changed, on the changed lines
-#              (`cargo xtask mutants --changed`). TODO(TDP-798): not wired into ci.yml's ci-ok yet.
+#   weekly     Saturday 05:17 UTC, a full run of the tiers marked `weekly` in mutation/tiers.toml (1 and
+#              2, the API: about 8 hours), split into shards (one job each, serial) so each ends inside
+#              the runner's 3 hour cap. Report-only while a tier's floor is unmeasured. Keep the matrix
+#              below and the weekly tiers' `shards` in step (a xtask test checks it).
+#   dispatch   the weekly matrix (tier=1 or 2 picks one of its tiers), or tier=N with shard=k/n for one
+#              shard of any tier: that is how tiers 3-5 run in full, one dispatched shard at a time.
+#   changed    lives in ci.yml (job `mutation`, in ci-ok): the changed lines of the tiers a push touches.
 #
 # Runs on tdp-mutation-linux (doodledeutsch-mutation, amd64): one job at a time, 3 CPUs, in the same
 # container and foliolum-cache volume as ci.yml's build-test job. Never on the shared Mac: `xtask
@@ -17,26 +16,18 @@
 name: mutation
 
 on:
-  # The Saturday 05:17 UTC schedule goes back on once a measured run has sized the shards
-  # (TDP-798); until then a full run is a guess at ~3,200 mutants on a one-job runner.
-  # schedule:
-  #   - cron: "17 5 * * 6"
+  schedule:
+    - cron: "17 5 * * 6"
   workflow_dispatch:
     inputs:
       tier:
-        description: "Run one tier only (empty: all)"
+        description: "One tier only (empty: the weekly tiers). Tiers 3-5 need a shard too"
         required: false
         default: ""
-  workflow_call:
-    inputs:
-      mode:
-        description: "changed: only tiers whose mutated files changed, on the changed lines"
-        type: string
-        default: changed
-      base:
-        description: Revision to diff against
-        type: string
-        default: origin/main
+      shard:
+        description: "With tier: one shard k/n of it (n = its `shards` in mutation/tiers.toml)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -51,34 +42,9 @@ env:
   CI: "true"
 
 jobs:
-  changed:
-    name: Changed-line mutation
-    if: inputs.mode == 'changed' && github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
-    container:
-      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
-      options: -v foliolum-cache:/home/runner/.cache
-    # The runners stop any job at 3 hours, whatever this says.
-    timeout-minutes: 170
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/rust-toolchain
-        with:
-          mutants: "true"
-      - name: DesignCraft at the pin, our patches, bundled fonts
-        run: fork/fetch.sh
-      - name: Mutate the changed lines of the tiers a change touches
-        env:
-          BASE: ${{ inputs.base }}
-        # Reports success in seconds, with "0 tiers selected", when no mutated file changed.
-        run: cargo xtask mutants --changed --base "$BASE"
-
   weekly:
     name: Mutants tier ${{ matrix.tier }} shard ${{ matrix.shard }}
-    if: inputs.mode != 'changed'
+    if: "!github.event.inputs.shard"
     runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
     container:
       image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
@@ -91,25 +57,9 @@ jobs:
       matrix:
         include:
           - { tier: 1, shard: "1/1" }
-          - { tier: 2, shard: "1/2" }
-          - { tier: 2, shard: "2/2" }
-          - { tier: 3, shard: "1/5" }
-          - { tier: 3, shard: "2/5" }
-          - { tier: 3, shard: "3/5" }
-          - { tier: 3, shard: "4/5" }
-          - { tier: 3, shard: "5/5" }
-          - { tier: 4, shard: "1/10" }
-          - { tier: 4, shard: "2/10" }
-          - { tier: 4, shard: "3/10" }
-          - { tier: 4, shard: "4/10" }
-          - { tier: 4, shard: "5/10" }
-          - { tier: 4, shard: "6/10" }
-          - { tier: 4, shard: "7/10" }
-          - { tier: 4, shard: "8/10" }
-          - { tier: 4, shard: "9/10" }
-          - { tier: 4, shard: "10/10" }
-          - { tier: 5, shard: "1/2" }
-          - { tier: 5, shard: "2/2" }
+          - { tier: 2, shard: "1/3" }
+          - { tier: 2, shard: "2/3" }
+          - { tier: 2, shard: "3/3" }
     steps:
       - name: Skip tiers the manual run did not ask for
         id: pick
@@ -134,4 +84,28 @@ jobs:
         env:
           TIER: ${{ matrix.tier }}
           SHARD: ${{ matrix.shard }}
+        run: cargo xtask mutants --tier "$TIER" --shard "$SHARD"
+
+  # One shard of any tier, by hand: workflow_dispatch with tier and shard. Tiers 3-5 run in full this way.
+  shard:
+    name: Mutants tier ${{ github.event.inputs.tier }} shard ${{ github.event.inputs.shard }}
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.shard
+    runs-on: ${{ vars.MUTATION_RUNNER || 'tdp-mutation-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          mutants: "true"
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        run: fork/fetch.sh
+      - name: cargo xtask mutants
+        env:
+          TIER: ${{ github.event.inputs.tier }}
+          SHARD: ${{ github.event.inputs.shard }}
         run: cargo xtask mutants --tier "$TIER" --shard "$SHARD"

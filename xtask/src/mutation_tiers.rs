@@ -17,6 +17,8 @@ pub struct Tier {
     pub packages: Vec<String>,
     pub test_packages: Vec<String>,
     pub shards: u32,
+    /// In the Saturday full run. False: the tier runs on changed lines and by hand (`workflow_dispatch`).
+    pub weekly: bool,
     pub mutate: Vec<String>,
 }
 
@@ -60,6 +62,7 @@ fn parse_tier(t: &toml::Value) -> Result<Tier, String> {
         packages: strings(t, "packages")?,
         test_packages: strings(t, "test_packages")?,
         shards: number(t, "shards", 64)?,
+        weekly: t.get("weekly").and_then(toml::Value::as_bool).ok_or("`weekly` must be true or false")?,
         mutate: strings(t, "mutate")?,
     })
 }
@@ -176,9 +179,9 @@ pub fn in_workspace(workspace: &str, path: &str) -> String {
 }
 
 #[cfg(test)]
-/// Every weekly job as `(tier, "k/n")`, in order.
+/// Every weekly job as `(tier, "k/n")`, in order: the tiers marked `weekly` only.
 pub fn weekly_jobs(tiers: &[Tier]) -> Vec<(u32, String)> {
-    tiers.iter().flat_map(|t| (1..=t.shards).map(move |k| (t.n, format!("{k}/{}", t.shards)))).collect()
+    tiers.iter().filter(|t| t.weekly).flat_map(|t| (1..=t.shards).map(move |k| (t.n, format!("{k}/{}", t.shards)))).collect()
 }
 
 /// Parses `--shard k/n` against a tier's shard count.
@@ -335,17 +338,18 @@ mod tests {
     #[test]
     fn weekly_jobs_expand_every_shard() {
         let jobs = weekly_jobs(&real().tiers);
-        assert_eq!(jobs.len(), 20);
+        assert_eq!(jobs.len(), 4, "the weekly run is tiers 1 and 2 only");
         assert_eq!(jobs[0], (1, "1/1".to_string()));
-        assert!(jobs.contains(&(4, "10/10".to_string())));
+        assert!(jobs.contains(&(2, "3/3".to_string())));
+        assert!(!jobs.iter().any(|(t, _)| *t > 2), "tiers 3-5 run on changed lines and by hand");
     }
 
     #[test]
     fn shard_arguments_are_checked_against_the_tier() {
         let c = real();
         let t3 = &c.tiers[2];
-        assert_eq!(parse_shard(t3, "2/5"), Ok((2, 5)));
-        for bad in ["0/5", "6/5", "x/5", "25", "2/4"] {
+        assert_eq!(parse_shard(t3, "2/8"), Ok((2, 8)));
+        for bad in ["0/8", "9/8", "x/8", "25", "2/5"] {
             assert!(parse_shard(t3, bad).is_err(), "{bad}");
         }
     }
@@ -370,7 +374,7 @@ mod tests {
     fn invalid_configs_are_rejected() {
         let one = |extra: &str| {
             format!(
-                "[[tier]]\nn=1\nname=\"a\"\nfloor=50\nmeasured=false\nworkspace=\".\"\npackages=[\"p\"]\ntest_packages=[\"p\"]\nshards=1\nmutate=[\"crates/x/src/a.rs\"]\n{extra}"
+                "[[tier]]\nn=1\nname=\"a\"\nfloor=50\nmeasured=false\nworkspace=\".\"\npackages=[\"p\"]\ntest_packages=[\"p\"]\nshards=1\nweekly=true\nmutate=[\"crates/x/src/a.rs\"]\n{extra}"
             )
         };
         assert!(parse(&one("")).is_ok());

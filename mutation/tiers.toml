@@ -11,9 +11,13 @@
 #   packages      cargo packages whose files are mutated (--package).
 #   test_packages the tests that kill this tier's mutants (--test-package). A test outside this list does
 #                 not exist to the mutation run, and nothing warns you: register the test here.
-#   shards        how many weekly jobs the tier is split into (cargo-mutants --shard k/n). A job is cut at
-#                 3 hours and the runner has one slot, so the estimate in docs is about 200 mutants per
-#                 shard. Keep .github/workflows/mutation.yml's matrix in step (a test checks it).
+#   shards        how many jobs the tier is split into (cargo-mutants --shard k/n). A job is cut at 3 hours.
+#                 Measured on run 29 (tier 1): about 60 s a mutant (32 s build, 22 s test) and about 20
+#                 minutes of setup a job, so about 110 mutants a shard. Keep .github/workflows/mutation.yml's
+#                 matrix in step (a test checks it).
+#   weekly        in the Saturday full run. The mutation runner has one slot shared by every repo, so the
+#                 weekly run is the tiers that fit in about 8 hours; the others run on changed lines on
+#                 every deploy-intent push, and in full by hand (workflow_dispatch with tier=N).
 #   mutate        repo-relative files or globs. A file belongs to the first tier that lists it.
 #
 # Every non-test Rust file under crates/*/src and services/foliolum-api/src must be in a tier or in
@@ -29,6 +33,7 @@ workspace = "services/foliolum-api"
 packages = ["foliolum-api"]
 test_packages = ["foliolum-api"]
 shards = 1
+weekly = true
 mutate = ["services/foliolum-api/src/auth.rs"]
 
 [[tier]]
@@ -39,7 +44,8 @@ measured = false
 workspace = "services/foliolum-api"
 packages = ["foliolum-api"]
 test_packages = ["foliolum-api"]
-shards = 2
+shards = 3
+weekly = true
 mutate = [
   "services/foliolum-api/src/lib.rs",
   "services/foliolum-api/src/store.rs",
@@ -54,7 +60,8 @@ measured = false
 workspace = "."
 packages = ["foliolum-pub"]
 test_packages = ["foliolum-pub"]
-shards = 5
+shards = 8
+weekly = false
 mutate = [
   "crates/foliolum-pub/src/read.rs",
   "crates/foliolum-pub/src/contents.rs",
@@ -73,7 +80,8 @@ measured = false
 workspace = "."
 packages = ["foliolum-pub"]
 test_packages = ["foliolum-pub"]
-shards = 10
+shards = 17
+weekly = false
 mutate = ["crates/foliolum-pub/src/**"]
 
 [[tier]]
@@ -85,6 +93,7 @@ workspace = "."
 packages = ["foliolum-shell", "foliolum-fonts"]
 test_packages = ["foliolum-shell", "foliolum-fonts"]
 shards = 2
+weekly = false
 mutate = ["crates/foliolum-shell/src/**", "crates/foliolum-fonts/src/**"]
 
 [[pending]]

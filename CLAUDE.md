@@ -42,7 +42,7 @@ open source, so everything committed here is published.
   - Size caps (file 500, function 80, complexity 10): `size-grandfather.txt` only shrinks, so split new code instead.
   - Scans: cargo-deny (`deny.toml`), OSV (`osv-scanner.toml`), gitleaks, `scripts/pii-scan.py`, Semgrep, shellcheck
     and hadolint. An ignore needs a reason and a review date.
-  - Mutation (cargo-mutants, `mutation/tiers.toml`): CI only, never on m4 (`cargo xtask mutants` refuses without `CI`). A change that touches a tier's file runs `mutation.yml`'s changed-line job; the full weekly run is sharded, Saturday 05:17 UTC. A tier's floor is report-only until its first full run measures it; new source files go in a tier or `[[pending]]` (`cargo xtask mutants --check`).
+  - Mutation (cargo-mutants, `mutation/tiers.toml`): CI only, never on m4 (`cargo xtask mutants` refuses without `CI`). ci.yml's `mutation` job (in `ci-ok`) tests the changed lines of the tiers a push touches, sampling past ~110 mutants. `mutation.yml` runs tiers 1-2 in full on Saturday at 05:17 UTC; tiers 3-5 run in full one dispatched shard at a time (`tier` and `shard` inputs). A tier's floor is report-only until its first full run measures it; new source files go in a tier or `[[pending]]` (`cargo xtask mutants --check`).
   - Every new feature gets `/security-review` before its PR, recorded under `## Security scan` in the PR body.
 - **Shared m4 Mac:** every build runs at `nice -n 15` with `CARGO_BUILD_JOBS=4`, one at a time.
 
