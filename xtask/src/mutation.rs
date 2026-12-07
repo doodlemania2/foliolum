@@ -75,7 +75,8 @@ pub fn weekly_args(all: &[Tier], tier: &Tier, shard: Option<(u32, u32)>, out_dir
     }
     a.extend(["--jobs", JOBS, "--timeout", MUTANT_TEST_TIMEOUT_SECS, "--output", out_dir].map(String::from));
     if let Some((k, n)) = shard {
-        a.extend(["--shard".to_string(), format!("{k}/{n}")]);
+        // Our shards count from 1 (the workflow's "2/10"); cargo-mutants counts from 0 and wants k < n.
+        a.extend(["--shard".to_string(), format!("{}/{n}", k - 1)]);
     }
     a
 }
@@ -332,7 +333,7 @@ mod tests {
         let a = weekly_args(&c.tiers, &c.tiers[3], Some((2, 10)), "out");
         assert!(has(&a, ["--package", "foliolum-pub"]) && has(&a, ["--test-package", "foliolum-pub"]));
         assert!(has(&a, ["--file", "crates/foliolum-pub/src/**"]) && has(&a, ["--exclude", "crates/foliolum-pub/src/escher.rs"]));
-        assert!(has(&a, ["--shard", "2/10"]) && has(&a, ["--jobs", "1"]) && has(&a, ["--output", "out"]));
+        assert!(has(&a, ["--shard", "1/10"]) && has(&a, ["--jobs", "1"]) && has(&a, ["--output", "out"]));
         assert!(a.contains(&"--test-workspace=false".to_string()));
         assert!(!a.iter().any(|x| x.contains("foliolum-api")), "tier 4 never excludes the api tiers");
     }
