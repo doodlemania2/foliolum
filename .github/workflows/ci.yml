@@ -37,7 +37,9 @@ jobs:
     container:
       image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
       options: -v foliolum-cache:/home/runner/.cache
-    timeout-minutes: 240
+    # The runners stop any job at 3 hours, whatever timeout-minutes says, so the web checks are their own
+    # job (web, below) and this one stays well inside it.
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -150,6 +152,26 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
+
+  # The browser build: clippy for wasm32 and a trunk build. Its own job, after build-test, so each stays
+  # inside the runners' 3-hour cap (run 12 was stopped there in the web build). Same cache volume.
+  web:
+    name: Web clippy and build
+    needs: build-test
+    runs-on: ${{ vars.RUNNER_LINUX || 'tdp-linux' }}
+    container:
+      image: git.cluster.thedoodleproject.net/fleet/arc-runner:2.338.2-r5
+      options: -v foliolum-cache:/home/runner/.cache
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/rust-toolchain
+
+      - name: DesignCraft at the pin, our patches, bundled fonts
+        run: fork/fetch.sh
 
       - name: Clippy (web)
         run: cargo clippy -p foliolum-web --target wasm32-unknown-unknown -- -D warnings
@@ -305,7 +327,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [build-test, secrets, semgrep, osv, scripts]
+    needs: [build-test, web, secrets, semgrep, osv, scripts]
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-foliolum' }}
     timeout-minutes: 5
     steps:
@@ -319,4 +341,4 @@ jobs:
             n=$((n + 1))
             [ "$r" = success ] || { echo "a job ended as: $r" >&2; exit 1; }
           done
-          [ "$n" -eq 5 ] || { echo "expected 5 results, got $n" >&2; exit 1; }
+          [ "$n" -eq 6 ] || { echo "expected 6 results, got $n" >&2; exit 1; }
