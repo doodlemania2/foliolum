@@ -46,7 +46,9 @@ expect_header "'wasm-unsafe-eval'" /
 # Send for signature talks to TDPdf Sign, sign-in to Claviger, and nothing else.
 expect_header "connect-src 'self' https://sign.tdpdf.com https://sso.claviger.app;" /
 expect_header '^x-content-type-options: nosniff' /
-grep -qF 'Based on DesignCraft by the ArtCraft team' <<<"$page" || fail "/: no DesignCraft credit"
+grep -qF 'Based on DesignCraft.' <<<"$page" || fail "/: no DesignCraft credit"
+# The loading screen's two woff2 faces are loaded by the page's CSS, which needs font-src.
+expect_header "font-src 'self';" /
 
 # The policy's script hash must match the loader the page carries, or the editor never starts.
 # The exact bytes between the tags, as the browser hashes them. Hashed inside the app container
@@ -82,6 +84,15 @@ else
   expect_header '^cache-control: public, max-age=31536000, immutable' "/fonts/$font"
   expect_header '^content-encoding: gzip' "/fonts/$font (gzip)"
 fi
+
+# The brand faces of the loading screen (apps/foliolum-web/brand-fonts), named by the page's inline style.
+faces="$(grep -o '/brand-fonts/[A-Za-z0-9_.-]*\.woff2' <<<"$page" | sort -u)"
+[ "$(wc -l <<<"$faces")" -eq 2 ] || fail "/: the page does not name its two /brand-fonts/ woff2 files"
+while read -r face; do
+  get "$face"
+  expect_status 200 "$face"
+  expect_header '^content-type: font/woff2' "$face"
+done <<<"$faces"
 
 # The tab icon: linked from the page, and at the fixed names browsers ask for.
 grep -qF 'href="favicon.svg"' <<<"$page" || fail "/: no favicon link"
