@@ -67,6 +67,13 @@
 //! complexity 10 (size.rs; clippy supplies the last two, thresholds in clippy.toml). Offenders from before
 //! the gate are in size-grandfather.txt, which only shrinks: a new offender fails, an entry that no longer
 //! offends fails until removed, and --update-grandfather removes those entries (it never adds one).
+//!   cargo xtask mutants (--tier N [--shard K/M] | --all | --changed [--base REF]) [--dry-run] [--allow-local]
+//!
+//! `mutants` runs cargo-mutants over the tiers in mutation/tiers.toml (mutation.rs): `--changed` on pull
+//! requests (only tiers whose mutated files changed, only changed lines), `--tier N --shard K/M` for the
+//! weekly run. CI only: it refuses without a CI environment variable unless --allow-local; --dry-run prints
+//! the commands and runs nothing. Tiers whose floor is not measured yet report and never fail.
+//!
 //! Exit codes for these four: 0 passes, 2 a gate failed, 1 usage or tool error.
 mod changed;
 mod changed_lines;
@@ -76,6 +83,9 @@ mod covsummary;
 mod favicon;
 mod floors;
 mod gate;
+mod glob;
+mod mutation;
+mod mutation_tiers;
 mod pubwork;
 mod quality;
 mod review;
@@ -141,10 +151,17 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("mutants") => match mutation::run(args) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("xtask mutants: {e}");
+                ExitCode::from(1)
+            }
+        },
         Some(cmd @ ("coverage" | "changed-lines" | "tests-ran" | "size")) => quality::dispatch(cmd, args),
         _ => {
             eprintln!(
-                "usage: cargo xtask coverage [--update] [--branch]\n       cargo xtask changed-lines [--base REV] [--lcov FILE]\n       cargo xtask tests-ran --min N FILE\n       cargo xtask size [--update-grandfather]\n       cargo xtask gate [--set NAME] [--names] [--record] [--out DIR] [--verdicts FILE] [--system-fonts] [--no-review] PATH...\n       cargo xtask synth [--count N] [--seed S] OUT\n       cargo xtask demo OUT\n       cargo xtask review [--out DIR] [--verdicts FILE] [--refs DIR]... SET...\n       cargo xtask favicon"
+                "usage: cargo xtask coverage [--update] [--branch]\n       cargo xtask changed-lines [--base REV] [--lcov FILE]\n       cargo xtask tests-ran --min N FILE\n       cargo xtask size [--update-grandfather]\n       cargo xtask mutants (--tier N [--shard K/M] | --all | --changed [--base REF]) [--dry-run] [--allow-local]\n       cargo xtask gate [--set NAME] [--names] [--record] [--out DIR] [--verdicts FILE] [--system-fonts] [--no-review] PATH...\n       cargo xtask synth [--count N] [--seed S] OUT\n       cargo xtask demo OUT\n       cargo xtask review [--out DIR] [--verdicts FILE] [--refs DIR]... SET...\n       cargo xtask favicon"
             );
             ExitCode::from(1)
         }
