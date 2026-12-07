@@ -1,0 +1,141 @@
+diff --git a/crates/ui-egui/src/brand.rs b/crates/ui-egui/src/brand.rs
+index 79467804..d6d37b4c 100644
+--- a/crates/ui-egui/src/brand.rs
++++ b/crates/ui-egui/src/brand.rs
+@@ -93,6 +93,14 @@ pub fn shows(id: &str) -> bool {
+     shows_under(get(), id)
+ }
+ 
++/// `text` (already in the interface language) with the app's name where it says "DesignCraft", for a label
++/// that names the app ("Quit DesignCraft", "DesignCraft Updates"). Unchanged for DesignCraft itself.
++/// Look the English key up first, then name it, so translations keep working.
++pub fn named(text: &str) -> std::borrow::Cow<'_, str> {
++    let brand = get();
++    if brand.artcraft || !text.contains("DesignCraft") { text.into() } else { text.replace("DesignCraft", brand.name).into() }
++}
++
+ fn shows_under(brand: &Brand, id: &str) -> bool {
+     brand.artcraft || !ARTCRAFT_COMMANDS.contains(&id)
+ }
+@@ -112,6 +120,12 @@ mod tests {
+         assert!(shows_under(&other, "help.about") && shows_under(&other, "file.newSample"));
+     }
+ 
++    #[test]
++    fn named_leaves_designcrafts_own_text_alone() {
++        assert_eq!(named("Quit DesignCraft"), "Quit DesignCraft");
++        assert_eq!(named("Zakończ DesignCraft"), "Zakończ DesignCraft");
++    }
++
+     #[test]
+     fn an_accent_replaces_designcrafts_blue_and_nothing_else() {
+         use crate::theme::{Brightness, Tokens};
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 9476c3fc..2571bc8e 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -4302,7 +4302,9 @@ pub fn show(app: &mut DesignApp, ctx: &egui::Context) {
+                     d.fields.insert("discard".into(), json!(true));
+                     result = Some(true);
+                 }
+-                if d.id == "idmlLoss" && ui.button(crate::rtl::widget(ui, crate::i18n::tr(&app.ui.language, "Save as DesignCraft…"))).clicked() {
++                if d.id == "idmlLoss"
++                    && ui.button(crate::rtl::widget(ui, &*crate::brand::named(crate::i18n::tr(&app.ui.language, "Save as DesignCraft…")))).clicked()
++                {
+                     d.fields.insert("asDesigncraft".into(), json!(true));
+                     result = Some(true);
+                 }
+@@ -4688,7 +4690,7 @@ fn idml_loss_text(app: &DesignApp, ui: &mut egui::Ui, d: &Dialog) {
+         crate::rtl::label(ui, format!("•  {text}"));
+     }
+     ui.add_space(8.0);
+-    crate::rtl::label(ui, crate::i18n::tr(lang, "Saved as DesignCraft, the document keeps everything."));
++    crate::rtl::label(ui, crate::brand::named(crate::i18n::tr(lang, "Saved as DesignCraft, the document keeps everything.")).as_ref());
+ }
+ 
+ fn find_change_params(d: &Dialog) -> Value {
+diff --git a/crates/ui-egui/src/keys.rs b/crates/ui-egui/src/keys.rs
+index 72d133f4..812a20b5 100644
+--- a/crates/ui-egui/src/keys.rs
++++ b/crates/ui-egui/src/keys.rs
+@@ -152,7 +152,7 @@ pub fn catalog() -> &'static [Bindable] {
+ /// default key are for scripts and the control channel (`file.save`, `selection.set`): the dialog
+ /// leaves them out, and they still take keys and count in conflicts.
+ pub fn listed(b: &Bindable) -> bool {
+-    !(b.command.params.is_null() && built().1.contains(b.command.id.as_str()))
++    !(b.command.params.is_null() && built().1.contains(b.command.id.as_str())) && crate::brand::shows(b.command.id.as_str())
+ }
+ 
+ fn built() -> &'static (Vec<Bindable>, HashSet<&'static str>) {
+@@ -182,7 +182,7 @@ fn build_catalog() -> (Vec<Bindable>, HashSet<&'static str>) {
+         out.push(b);
+     };
+     for (id, label, _, _) in menus::UI_COMMANDS {
+-        add(CommandRef::new(*id), label, menus::default_shortcut(id).as_slice(), None, Kind::Command);
++        add(CommandRef::new(*id), &crate::brand::named(label), menus::default_shortcut(id).as_slice(), None, Kind::Command);
+     }
+     // A UI command's default key runs it, never the engine command it stands in for (⌘S is the
+     // Save dialog when needed, not a bare `file.save`): the engine command does not get that key.
+diff --git a/crates/ui-egui/src/menus/quick_apply.rs b/crates/ui-egui/src/menus/quick_apply.rs
+index ec91a2c8..a2758012 100644
+--- a/crates/ui-egui/src/menus/quick_apply.rs
++++ b/crates/ui-egui/src/menus/quick_apply.rs
+@@ -91,7 +91,7 @@ pub fn quick_apply_items(session: &designcraft_engine::Session, query: &str, cjk
+         out.clear();
+     }
+     let commands = quick_commands().filter(|(id, l, _)| hit(l, id) && (cjk || !CJK_ONLY.contains(id))).map(|(id, l, sc)| QuickItem {
+-        label: l.to_string(),
++        label: crate::brand::named(l).into_owned(),
+         id: id.to_string(),
+         params: json!({}),
+         shortcut: sc.map(str::to_string),
+@@ -184,7 +184,13 @@ pub fn command_search(app: &DesignApp, query: &str) -> Vec<QuickItem> {
+         if out.len() >= 14 || !self::shown(app, id) || out.iter().any(|it| it.id == id) || !quick_match(&ql, &[shown, label, id]) {
+             continue;
+         }
+-        out.push(QuickItem { label: shown.to_string(), id: id.to_string(), params: Value::Null, shortcut: shortcut_of(app, id), kind: "" });
++        out.push(QuickItem {
++            label: crate::brand::named(shown).into_owned(),
++            id: id.to_string(),
++            params: Value::Null,
++            shortcut: shortcut_of(app, id),
++            kind: "",
++        });
+     }
+     out
+ }
+diff --git a/crates/ui-egui/src/menus/tree.rs b/crates/ui-egui/src/menus/tree.rs
+index 862aebe7..070ecea6 100644
+--- a/crates/ui-egui/src/menus/tree.rs
++++ b/crates/ui-egui/src/menus/tree.rs
+@@ -216,7 +216,7 @@ pub(super) fn menu_items(app: &mut DesignApp, ui: &mut egui::Ui, items: &[Item],
+                     "window.workspace" => format!("[{}]", crate::i18n::workspace_name(lang, label)),
+                     "window.resetWorkspace" => format!("{} {}", crate::i18n::tr(lang, "Reset"), crate::i18n::workspace_name(lang, &app.ui.workspace)),
+                     "help.about" if !crate::brand::get().artcraft => format!("About {}", crate::brand::get().name),
+-                    _ => crate::i18n::tr(lang, label).to_owned(),
++                    _ => crate::brand::named(crate::i18n::tr(lang, label)).into_owned(),
+                 };
+                 let text = match checked(app, id, params) {
+                     Some(true) => format!("✓ {label}"),
+diff --git a/crates/ui-egui/src/updates_ui.rs b/crates/ui-egui/src/updates_ui.rs
+index 9064eeeb..755276cb 100644
+--- a/crates/ui-egui/src/updates_ui.rs
++++ b/crates/ui-egui/src/updates_ui.rs
+@@ -139,7 +139,7 @@ pub(crate) fn show(app: &mut DesignApp, ctx: &egui::Context) {
+             && app.updates_rt.managed_window_open
+         {
+             let mut open = true;
+-            let title = crate::i18n::tr(&app.ui.language, "DesignCraft Updates");
++            let title = crate::brand::named(crate::i18n::tr(&app.ui.language, "DesignCraft Updates")).into_owned();
+             let ok_label = crate::i18n::tr(&app.ui.language, "OK");
+             egui::Window::new(title)
+                 .open(&mut open)
+@@ -184,7 +184,7 @@ pub(crate) fn show(app: &mut DesignApp, ctx: &egui::Context) {
+     #[cfg(target_arch = "wasm32")]
+     if app.updates_rt.manual_window_open {
+         let mut open = true;
+-        let title = crate::i18n::tr(&app.ui.language, "DesignCraft Updates");
++        let title = crate::brand::named(crate::i18n::tr(&app.ui.language, "DesignCraft Updates")).into_owned();
+         let ok_label = crate::i18n::tr(&app.ui.language, "OK");
+         egui::Window::new(title)
+             .open(&mut open)
