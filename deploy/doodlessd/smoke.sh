@@ -93,6 +93,11 @@ get /favicon.svg
 expect_status 200 /favicon.svg
 expect_header '^content-type: image/svg+xml' /favicon.svg
 expect_header "^content-security-policy: default-src 'none'" /favicon.svg
+grep -qF 'rel="apple-touch-icon" href="apple-touch-icon.png"' <<<"$page" || fail "/: no apple-touch-icon link"
+get /apple-touch-icon.png
+expect_status 200 /apple-touch-icon.png
+expect_header '^content-type: image/png' /apple-touch-icon.png
+expect_header '^cache-control: public, max-age=86400' /apple-touch-icon.png
 
 # The page TDPdf Sign returns the sign-in popup to, and its script (allowed by script-src 'self').
 get '/sign/callback?code=x&state=y'
