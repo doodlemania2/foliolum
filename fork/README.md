@@ -80,6 +80,16 @@ screen after Recent files and before the page sizes. Foliolum draws its parish t
 (`apps/foliolum-web/src/starters.rs`). DesignCraft's own brand has none, so nothing changes for it. Drop
 it if upstream gains a templates or start-screen hook.
 
+### 0008-ui-embedder-brand-names
+
+`crates/ui-egui`: `brand::named(text)` puts the brand's `name` where a label says "DesignCraft", after the
+English key has been looked up and translated, so the translations keep working. Used for the File menu's
+Quit and the Help menu's labels, Quick Apply and the application bar's search, the Keyboard Shortcuts
+dialog, the web "Update check is not supported" window's title, and the IDML "Save as DesignCraft…" button
+and its note. The Keyboard Shortcuts dialog also stops listing the ArtCraft links a brand hides. DesignCraft's
+own brand is unchanged. The `.designcraft` file format's name stays. Drop it if upstream gains a brand-name
+hook.
+
 ## Upstream test baseline
 
 At pin `ff1cb44` these DesignCraft UI tests already fail on macOS without any of our patches

@@ -12,6 +12,8 @@
   <link data-trunk rel="copy-file" href="favicon.svg" />
   <link data-trunk rel="copy-file" href="favicon.ico" />
   <link data-trunk rel="copy-file" href="apple-touch-icon.png" />
+  <!-- The loading screen's two faces (Source Serif 4 and Inter, the brand's fonts) with their licences. -->
+  <link data-trunk rel="copy-dir" href="brand-fonts" data-target-path="brand-fonts" />
   <!-- The invented demo bulletin for ?demo=bulletin (written by `cargo xtask demo`). -->
   <link data-trunk rel="copy-dir" href="demo" data-target-path="demo" />
   <!-- The page TDPdf Sign returns the sign-in popup to (src/sign.rs, REDIRECT). -->
@@ -21,17 +23,57 @@
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <!-- The brand tokens are the fleet's twelve (fleet-presence STANDARD.md 8.4), with the values in
+       presence/brand.json; scripts/check-brand reads them from this block. The editor itself is drawn on
+       the canvas, so these style only the page around it: the loading screen, the error panel
+       (src/web.rs) and the sign-in return pages. -->
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f0f0f0; }
+    @font-face { font-family: "Source Serif 4"; font-weight: 600; font-style: normal; font-display: swap; src: url("/brand-fonts/source-serif-4-latin-600-normal.woff2") format("woff2"); }
+    @font-face { font-family: "Inter"; font-weight: 400; font-style: normal; font-display: swap; src: url("/brand-fonts/inter-latin-400-normal.woff2") format("woff2"); }
+    :root {
+      --ink: #1f2430;
+      --muted: #5a6070;
+      --paper: #fbf8f2;
+      --surface: #ffffff;
+      --rule: #e3ddd1;
+      --ok: #2e6b34;
+      --warn: #8a5a00;
+      --danger: #b3261e;
+      --brand: #8e241e;
+      --on-brand: #ffffff;
+      --accent: #a63a31;
+      --focus: var(--accent);
+      --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+      --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ink: #ece8df;
+        --muted: #a9adb8;
+        --paper: #171a21;
+        --surface: #1f232c;
+        --rule: #2d3240;
+        --ok: #8fd19e;
+        --warn: #f2c063;
+        --danger: #f2b8b5;
+        --brand: #e58a82;
+        --on-brand: #171a21;
+        --accent: #e58a82;
+        --focus: var(--accent);
+      }
+    }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
     #foliolum_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
     #foliolum_loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      color: #1e1e1e; font: 14px system-ui, sans-serif; pointer-events: none; gap: 6px; }
+      color: var(--ink); font: 0.875rem/1.6 var(--sans); pointer-events: none; gap: 6px; }
     #foliolum_loading img { margin-bottom: 6px; }
-    #foliolum_loading small { color: #555555; }
+    #foliolum_loading .wordmark { font: 600 1.5rem/1.2 var(--serif); }
+    #foliolum_loading small { color: var(--muted); font-size: 0.875rem; }
   </style>
 </head>
 <body>
   <canvas id="foliolum_canvas"></canvas>
-  <div id="foliolum_loading"><img src="favicon.svg" width="56" height="56" alt="">Loading Foliolum&hellip;<small>Based on DesignCraft by the ArtCraft team</small></div>
+  <div id="foliolum_loading"><img src="favicon.svg" width="56" height="56" alt=""><span class="wordmark">Foliolum</span>Loading&hellip;<small>Based on DesignCraft.</small></div>
 </body>
 </html>

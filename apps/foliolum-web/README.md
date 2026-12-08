@@ -44,6 +44,13 @@ On the shared m4: `nice -n 15 env CARGO_BUILD_JOBS=4 trunk build` (about 5 minut
 - The tab icon is Foliolum's mark (`favicon.svg`, the marketing site's file, and `favicon.ico`
   rendered from it by `cargo xtask favicon`), served under fixed names and cached for a day.
 
+- The page around the canvas (loading screen, error panel in `src/web.rs`) follows the fleet brand rules
+  (STANDARD.md requirement 8): the twelve colour tokens in `index.html`'s one inline style (values in
+  `presence/brand.json`), Source Serif 4 for the name and Inter for text, from `brand-fonts/` with their
+  OFL licences (the CSP has `font-src 'self'` for them). `scripts/check-brand.mjs --app dist/web` (pinned in `scripts/check-brand.sha`)
+  checks it in CI. The editor itself is drawn by DesignCraft's egui; only its accent colours are ours
+  (`src/main.rs`, `ACCENT`).
+
 - Fonts load after the editor starts (2026-11-21): the 34 bundled font files are served beside the
   `.wasm` under content-hashed names (`fonts/`, cached for good) instead of compiled in, so the `.wasm`
   went from 63.1 MB to 50.8 MB (28.0 MB to 21.6 MB gzip, thin LTO as deployed) and a new deploy no

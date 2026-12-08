@@ -80,7 +80,8 @@ mod account_web;
 const BRAND: designcraft_ui_egui::brand::Brand = designcraft_ui_egui::brand::Brand {
     name: "Foliolum",
     version: env!("CARGO_PKG_VERSION"),
-    tagline: "Page layout for people Publisher left behind: bulletins, newsletters, flyers and programs.",
+    // A plain description until Derek approves a tagline (fleet STANDARD.md 8.7; brand.json `tagline.card`).
+    tagline: "Page layout in your browser.",
     artcraft: false,
     credit: Some("Based on DesignCraft by the ArtCraft team. Not affiliated with Microsoft."),
     // The source's public copy is GitHub (a read-only mirror of Forgejo, where issues are off), so
@@ -113,18 +114,21 @@ const QUILL: &[designcraft_ui_egui::brand::MarkShape] = {
     ]
 };
 
-/// The brand colours (foliolum-site's style.css): paper, ink and rubric.
+/// The brand colours (presence/brand.json, from foliolum-site's style.css): paper, ink, rubric (`--accent`)
+/// and the brand red (`--brand`).
 const PAPER: u32 = 0xfbf8f2;
 const INK: u32 = 0x1f2430;
-const RUBRIC: u32 = 0xb3322a;
+const RUBRIC: u32 = 0xa63a31;
+const BRAND_RED: u32 = 0x8e241e;
 
-/// Rubric in place of DesignCraft's blue. On dark chrome links take the site's dark-mode rubric
-/// (#e58a82) and filled buttons the rubric itself, which keeps white text at 6:1.
+/// Rubric in place of DesignCraft's blue. On dark chrome links take the brand's dark-mode red
+/// (#e58a82) and filled buttons the rubric, which keeps white text above 6:1; on light chrome filled
+/// buttons take the brand red.
 const ACCENT: designcraft_ui_egui::brand::Accent = {
     use designcraft_ui_egui::brand::{Accent, AccentSet};
     Accent {
         dark: AccentSet { accent: 0xe58a82, strong: RUBRIC, row: 0x7a3631 },
-        light: AccentSet { accent: RUBRIC, strong: 0x8e241e, row: 0xf1d2ce },
+        light: AccentSet { accent: RUBRIC, strong: BRAND_RED, row: 0xf1d2ce },
     }
 };
 

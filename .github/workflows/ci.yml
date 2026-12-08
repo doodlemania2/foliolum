@@ -189,6 +189,34 @@ jobs:
           trunk build --release false
           ls -l ../../dist/web/*.wasm
 
+      - name: Node for check-brand
+        # check-brand is ES modules, and the runner's own Node is too old. The same pinned build as the
+        # Pubwork step in build-test (the foliolum-cache volume keeps it between runs).
+        env:
+          NODE_VERSION: v22.23.4
+          NODE_SHA256: b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/node-$NODE_VERSION"
+          if [[ ! -x "$dir/bin/node" ]]; then
+            tmp="$(mktemp -d)"
+            curl -fsSL --retry 3 -o "$tmp/node.tar.gz" "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-x64.tar.gz"
+            echo "$NODE_SHA256  $tmp/node.tar.gz" | sha256sum -c -
+            mkdir -p "$dir"
+            tar -xzf "$tmp/node.tar.gz" -C "$dir" --strip-components 1
+            rm -rf "$tmp"
+          fi
+          "$dir/bin/node" --version
+          echo "FOLIOLUM_NODE=$dir/bin/node" >> "$GITHUB_ENV"
+
+      - name: The app follows the fleet brand rules
+        # check-brand --app (fleet-presence STANDARD.md 8.9, 8.10 item 8) on the built page: fonts, the twelve
+        # colour tokens and the muted band, the name, and no DesignCraft or ArtCraft name or blue outside
+        # the one "Based on DesignCraft." line. Values come from presence/brand.json.
+        run: |
+          set -euo pipefail
+          "$FOLIOLUM_NODE" scripts/check-brand.mjs --app dist/web
+
   # Mutation testing on the changed lines of the tiers a push touches (mutation/tiers.toml, quality
   # standard section 3). Success in seconds when no mutated file changed; past ~110 mutants it tests an
   # even sample so it stays inside the 3 hour cap. Report-only until a tier's floor is measured. The
