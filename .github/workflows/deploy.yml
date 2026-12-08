@@ -225,7 +225,7 @@ jobs:
             headers="$(curl -sS --max-time 10 -A "$ua" -o /dev/null -D - "${APP_URL}/" || true)"
             body="$(curl -sS --compressed --max-time 10 -A "$ua" -H 'Accept: text/html,application/xhtml+xml' "${APP_URL}/" || true)"
             if grep -qi "^content-security-policy: default-src 'none'" <<<"$headers" &&
-               grep -qF 'Based on DesignCraft by the ArtCraft team' <<<"$body"; then
+               grep -qF 'Based on DesignCraft.' <<<"$body"; then
               if grep -qF cloudflareinsights <<<"$body"; then
                 echo "::error::${APP_URL}/ carries Cloudflare's analytics beacon, which the CSP blocks (Cache-Control: no-transform missing?)"
                 exit 1
