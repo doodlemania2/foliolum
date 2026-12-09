@@ -137,7 +137,7 @@ HAVING count() >= {MIN_REQUESTS}""",
         ),
         "query": f"""SELECT {TS}, toFloat64(quantile(0.95)(duration_nano) / 1000000000) AS value
 {REQUESTS}
-  AND attributes_string['http.route'] != '/api/proofread'
+  AND attributes_string['http.route'] NOT LIKE '/api/proofread%'
 GROUP BY ts
 HAVING count() >= {MIN_REQUESTS}""",
     },

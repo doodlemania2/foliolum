@@ -6,7 +6,7 @@
 use opentelemetry::KeyValue;
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-use opentelemetry_otlp::{LogExporter, MetricExporter, SpanExporter};
+use opentelemetry_otlp::{LogExporter, MetricExporter, SpanExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
@@ -32,14 +32,18 @@ fn resource() -> Resource {
 
 /// Set up logging first, with OTel layered on when configured.
 pub fn init() -> Telemetry {
+    init_with(std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok().as_deref())
+}
+
+/// `init` with the endpoint given (the headers still come from `OTEL_EXPORTER_OTLP_HEADERS`).
+pub fn init_with(endpoint: Option<&str>) -> Telemetry {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     let fmt = tracing_subscriber::fmt::layer();
-    let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok();
-    if !enabled(endpoint.as_deref()) {
+    let Some(endpoint) = endpoint.filter(|e| enabled(Some(e))) else {
         tracing_subscriber::registry().with(filter).with(fmt).init();
         return Telemetry(None);
-    }
-    match build() {
+    };
+    match build(endpoint.trim_end_matches('/')) {
         Ok((tp, mp, lp)) => {
             opentelemetry::global::set_meter_provider(mp.clone());
             let tracer = tp.tracer("foliolum-api");
@@ -61,10 +65,10 @@ pub fn init() -> Telemetry {
 
 type Providers = (SdkTracerProvider, SdkMeterProvider, SdkLoggerProvider);
 
-fn build() -> Result<Providers, Box<dyn std::error::Error>> {
-    let tp = SdkTracerProvider::builder().with_resource(resource()).with_batch_exporter(SpanExporter::builder().with_http().build()?).build();
-    let mp = SdkMeterProvider::builder().with_resource(resource()).with_periodic_exporter(MetricExporter::builder().with_http().build()?).build();
-    let lp = SdkLoggerProvider::builder().with_resource(resource()).with_batch_exporter(LogExporter::builder().with_http().build()?).build();
+fn build(endpoint: &str) -> Result<Providers, Box<dyn std::error::Error>> {
+    let tp = SdkTracerProvider::builder().with_resource(resource()).with_batch_exporter(SpanExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/traces")).build()?).build();
+    let mp = SdkMeterProvider::builder().with_resource(resource()).with_periodic_exporter(MetricExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/metrics")).build()?).build();
+    let lp = SdkLoggerProvider::builder().with_resource(resource()).with_batch_exporter(LogExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/logs")).build()?).build();
     Ok((tp, mp, lp))
 }
 

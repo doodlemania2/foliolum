@@ -77,16 +77,23 @@ async fn main() {
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
         tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
     };
-    // One server span per request, with the route and response status as attributes: the alert rules
-    // in scripts/signoz read them (and skip /api/health and /api/ready).
+    // One server span per request, with the route template and response status as attributes: the
+    // alert rules in scripts/signoz read them (and skip /api/health and /api/ready). Only when
+    // telemetry is on, so the logs are unchanged without it.
+    let traced = var("OTEL_EXPORTER_OTLP_ENDPOINT").is_some();
     let app = app.layer(
         tower_http::trace::TraceLayer::new_for_http()
-            .make_span_with(|req: &axum::http::Request<_>| {
-                tracing::info_span!("request", otel.kind = "server", http.request.method = %req.method(), http.route = req.uri().path(), http.response.status_code = tracing::field::Empty)
+            .make_span_with(move |req: &axum::http::Request<_>| {
+                if !traced {
+                    return tracing::Span::none();
+                }
+                let route = req.extensions().get::<axum::extract::MatchedPath>().map_or("unmatched", |m| m.as_str());
+                tracing::info_span!("request", otel.kind = "server", http.request.method = %req.method(), http.route = route, http.response.status_code = tracing::field::Empty)
             })
             .on_response(|res: &axum::http::Response<_>, _latency: Duration, span: &tracing::Span| {
                 span.record("http.response.status_code", i64::from(res.status().as_u16()));
-            }),
+            })
+            .on_failure(()),
     );
     let served = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
     telemetry.shutdown();
