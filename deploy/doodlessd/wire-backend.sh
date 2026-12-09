@@ -11,6 +11,8 @@
 #   FOLIOLUM_APP_ROLE FOLIOLUM_APP_PASSWORD     (secret/apps/foliolum-db)
 #   FOLIOLUM_LLM_KEY FOLIOLUM_LLM_URL FOLIOLUM_LLM_MODEL   (secret/apps/foliolum-llm-relay: key,
 #                                               url_docker, model)
+#   OTEL_EXPORTER_OTLP_ENDPOINT OTEL_RELAY_KEY   (secret/apps/foliolum-otlp; the key becomes the
+#                                               OTEL_EXPORTER_OTLP_HEADERS line below)
 #
 # Role and database names must be lower-case identifiers (db-init/01-roles.sh puts them in SQL), and
 # passwords and the key must be URL-safe characters, so neither the shell, compose nor SQL reads
@@ -22,8 +24,8 @@ umask 077
 
 declare -A want=()
 names=(FOLIOLUM_DB FOLIOLUM_OWNER_ROLE FOLIOLUM_APP_ROLE POSTGRES_USER)
-secrets=(POSTGRES_PASSWORD FOLIOLUM_OWNER_PASSWORD FOLIOLUM_APP_PASSWORD FOLIOLUM_LLM_KEY)
-plain=(FOLIOLUM_LLM_URL FOLIOLUM_LLM_MODEL)
+secrets=(POSTGRES_PASSWORD FOLIOLUM_OWNER_PASSWORD FOLIOLUM_APP_PASSWORD FOLIOLUM_LLM_KEY OTEL_RELAY_KEY)
+plain=(FOLIOLUM_LLM_URL FOLIOLUM_LLM_MODEL OTEL_EXPORTER_OTLP_ENDPOINT)
 
 while IFS= read -r line || [ -n "$line" ]; do
   [ -z "${line// /}" ] && continue
@@ -48,6 +50,12 @@ done
 for k in FOLIOLUM_DB FOLIOLUM_OWNER_ROLE FOLIOLUM_APP_ROLE POSTGRES_PASSWORD FOLIOLUM_OWNER_PASSWORD FOLIOLUM_APP_PASSWORD; do
   [ -n "${want[$k]:-}" ] || { echo "missing $k" >&2; exit 1; }
 done
+
+# The relay key is sent as a bearer header (percent-encoded space, as OTEL_EXPORTER_OTLP_HEADERS wants).
+if [ -n "${want[OTEL_RELAY_KEY]:-}" ]; then
+  want[OTEL_EXPORTER_OTLP_HEADERS]="Authorization=Bearer%20${want[OTEL_RELAY_KEY]}"
+  unset 'want[OTEL_RELAY_KEY]'
+fi
 
 exec 9>.deploy.lock
 flock -w 600 9 || { echo "a deploy held .deploy.lock for 10 minutes" >&2; exit 1; }
