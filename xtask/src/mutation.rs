@@ -126,7 +126,12 @@ pub fn counts(outcomes_json: &str) -> Result<Counts, String> {
 }
 
 /// How many mutants `cargo mutants --list --json` printed.
+/// An empty listing is zero: with `--in-diff`, cargo-mutants prints nothing when the diff holds no
+/// mutants (for example a lone `pub mod` line), and that must not fail the job.
 pub fn listed(json: &str) -> Result<usize, String> {
+    if json.trim().is_empty() {
+        return Ok(0);
+    }
     let v: Value = serde_json::from_str(json).map_err(|e| format!("cargo mutants --list --json is not JSON: {e}"))?;
     v.as_array().map(Vec::len).ok_or_else(|| "cargo mutants --list --json is not an array".to_string())
 }
@@ -385,6 +390,8 @@ mod tests {
         assert_eq!(k.tested(), 6);
         assert!(counts("{}").is_err() && counts("x").is_err());
         assert_eq!(listed("[{},{}]"), Ok(2));
+        assert_eq!(listed(""), Ok(0));
+        assert_eq!(listed("  \n"), Ok(0));
         assert!(listed("{}").is_err() && listed("x").is_err());
     }
 
