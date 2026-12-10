@@ -37,27 +37,47 @@ pub fn init_with(endpoint: Option<&str>) -> Telemetry {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     let fmt = tracing_subscriber::fmt::layer();
     let Some(endpoint) = endpoint.filter(|e| enabled(Some(e))) else {
-        tracing_subscriber::registry().with(filter).with(fmt).init();
+        let _ = tracing_subscriber::registry().with(filter).with(fmt).try_init();
         return Telemetry(None);
     };
     match build(endpoint.trim_end_matches('/')) {
         Ok((tp, mp, lp)) => {
             opentelemetry::global::set_meter_provider(mp.clone());
             let tracer = tp.tracer("foliolum-api");
-            tracing_subscriber::registry()
+            let _ = tracing_subscriber::registry()
                 .with(filter)
                 .with(fmt)
                 .with(tracing_opentelemetry::OpenTelemetryLayer::new(tracer))
                 .with(OpenTelemetryTracingBridge::new(&lp))
-                .init();
+                .try_init();
             Telemetry(Some((tp, mp, lp)))
         }
         Err(e) => {
-            tracing_subscriber::registry().with(filter).with(fmt).init();
+            let _ = tracing_subscriber::registry().with(filter).with(fmt).try_init();
             tracing::warn!("telemetry is off: {e}");
             Telemetry(None)
         }
     }
+}
+
+/// One server span per request, with the route template and response status as attributes: the
+/// alert rules in scripts/signoz read them (and skip /api/health and /api/ready). Spans exist only
+/// when `traced`, so the logs are unchanged without telemetry.
+pub fn trace_requests<S: Clone + Send + Sync + 'static>(router: axum::Router<S>, traced: bool) -> axum::Router<S> {
+    router.layer(
+        tower_http::trace::TraceLayer::new_for_http()
+            .make_span_with(move |req: &axum::http::Request<_>| {
+                if !traced {
+                    return tracing::Span::none();
+                }
+                let route = req.extensions().get::<axum::extract::MatchedPath>().map_or("unmatched", |m| m.as_str());
+                tracing::info_span!("request", otel.kind = "server", http.request.method = %req.method(), http.route = route, http.response.status_code = tracing::field::Empty)
+            })
+            .on_response(|res: &axum::http::Response<_>, _latency: std::time::Duration, span: &tracing::Span| {
+                span.record("http.response.status_code", i64::from(res.status().as_u16()));
+            })
+            .on_failure(()),
+    )
 }
 
 type Providers = (SdkTracerProvider, SdkMeterProvider, SdkLoggerProvider);
