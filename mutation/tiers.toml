@@ -103,3 +103,7 @@ reason = "Its tests need a real Postgres (FOLIOLUM_TEST_OWNER_URL) and skip with
 [[pending]]
 file = "services/foliolum-api/src/main.rs"
 reason = "Process wiring (environment, listener, shutdown); no unit tests reach it."
+
+[[pending]]
+file = "services/foliolum-api/src/telemetry.rs"
+reason = "OpenTelemetry wiring (exporters, providers, global subscriber); tests/telemetry_export.rs proves a span reaches a collector, but a mutant in the setup would not change what a unit test sees."

@@ -9,6 +9,8 @@
 //!   `FOLIOLUM_LLM_KEY`, `FOLIOLUM_LLM_MODEL`: the AI relay. Without them
 //!   proofreading answers "not available" and everything else works.
 //! - `FOLIOLUM_API_LISTEN` (default `0.0.0.0:8081`).
+//! - `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `DEPLOYMENT_ENVIRONMENT`: telemetry,
+//!   off unless the endpoint is set (see `telemetry.rs`).
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,7 +32,7 @@ fn need(name: &str) -> String {
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
+    let telemetry = foliolum_api::telemetry::init();
 
     let host = var("FOLIOLUM_DB_HOST").unwrap_or_else(|| "foliolum-db".into());
     let db = need("FOLIOLUM_DB");
@@ -75,7 +77,10 @@ async fn main() {
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
         tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
     };
-    if let Err(e) = axum::serve(listener, app).with_graceful_shutdown(shutdown).await {
+    let app = foliolum_api::telemetry::trace_requests(app, var("OTEL_EXPORTER_OTLP_ENDPOINT").is_some());
+    let served = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
+    telemetry.shutdown();
+    if let Err(e) = served {
         eprintln!("foliolum-api: {e}");
         std::process::exit(1)
     }

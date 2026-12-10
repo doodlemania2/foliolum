@@ -26,3 +26,4 @@ local.settings.json
 /fixtures/
 /crates/foliolum-fonts/fonts/
 /crates/foliolum-fonts/web/
+__pycache__/

@@ -59,6 +59,11 @@ services:
       FOLIOLUM_LLM_URL: ${FOLIOLUM_LLM_URL:-http://llm-relay:8080/v1/chat/completions}
       FOLIOLUM_LLM_KEY: ${FOLIOLUM_LLM_KEY:-}
       FOLIOLUM_LLM_MODEL: ${FOLIOLUM_LLM_MODEL:-local:default}
+      # Telemetry is inert until the endpoint is set. K3s writes both lines into this stack's .env
+      # (the headers line holds the relay key, from OpenBao secret/apps/foliolum-otlp): never sourced or printed.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      DEPLOYMENT_ENVIRONMENT: production
       RUST_LOG: info
     depends_on:
       foliolum-db: { condition: service_healthy }

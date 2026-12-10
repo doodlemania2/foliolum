@@ -23,6 +23,26 @@ BACKUP_LOGS = f"""FROM signoz_logs.distributed_logs_v2
 WHERE {LOG_WINDOW}
   AND resources_string['service.name'] = 'foliolum-backup'"""
 
+TRACE_WINDOW = (
+    "timestamp >= fromUnixTimestamp64Nano({{.start_timestamp_nano}}) "
+    "AND timestamp <= fromUnixTimestamp64Nano({{.end_timestamp_nano}})"
+)
+#: One row per inbound API request (foliolum-api's request spans, src/main.rs). The probes are
+#: left out so they cannot dilute a ratio or a percentile. signoz_traces keeps ``timestamp`` as
+#: DateTime64(9), unlike the log table above.
+REQUESTS = f"""FROM signoz_traces.distributed_signoz_index_v3
+WHERE {TRACE_WINDOW}
+  AND resources_string['service.name'] = 'foliolum-api'
+  AND resources_string['deployment.environment'] = 'production'
+  AND kind_string = 'Server'
+  AND attributes_string['http.route'] NOT IN ('/api/health', '/api/ready')"""
+FAILED = "attributes_number['http.response.status_code'] >= 500"
+#: Below this many requests in the window a ratio or percentile is not trusted.
+MIN_REQUESTS = 20
+API_RUNBOOK = (
+    "ssh doodlessd 'docker logs --since 20m foliolum-api; docker ps --filter name=foliolum'"
+)
+
 RUNBOOK = (
     "ssh doodlessd 'docker ps --filter name=foliolum-backup; docker logs --tail 80 foliolum-backup'"
 )
@@ -64,5 +84,61 @@ RULES = [
         "query": f"""SELECT {TS}, toInt32(if(count() = 0, 1, 0)) AS value
 {BACKUP_LOGS}
   AND body = 'foliolum backup ok'""",
+    },
+    {
+        "name": "Foliolum - API server errors",
+        "severity": "warning",
+        "alert_type": "TRACES_BASED_ALERT",
+        "target": 2,
+        "eval_window": "10m0s",
+        "frequency": "5m0s",
+        "intent": "at least 3 API requests answered 5xx in 10 minutes",
+        "description": (
+            f"foliolum-api answered 5xx three or more times in ten minutes. Runbook: {API_RUNBOOK}. "
+            "In SigNoz Traces filter service.name=foliolum-api and http.response.status_code>=500 to "
+            "see the route. A burst right after a deploy usually means a bad migration or image: check "
+            "the deploy run. Otherwise suspect foliolum-db or the AI relay."
+        ),
+        "query": f"""SELECT {TS}, toInt64(countIf({FAILED})) AS value
+{REQUESTS}
+GROUP BY ts""",
+    },
+    {
+        "name": "Foliolum - API mostly failing",
+        "severity": "critical",
+        "alert_type": "TRACES_BASED_ALERT",
+        "target": 0.25,
+        "eval_window": "10m0s",
+        "frequency": "5m0s",
+        "intent": f"over 25% of API requests failed with 5xx (at least {MIN_REQUESTS} requests)",
+        "description": (
+            "More than a quarter of foliolum-api requests failed in ten minutes, with enough traffic "
+            f"that it is not a fluke: sign-in, parishes and shared templates are down. Runbook: {API_RUNBOOK}. "
+            "Roll back by setting FOLIOLUM_API_IMAGE in the stack's .env to the previous sha tag and "
+            "docker compose up -d foliolum-api."
+        ),
+        "query": f"""SELECT {TS}, toFloat64(countIf({FAILED}) / count()) AS value
+{REQUESTS}
+GROUP BY ts
+HAVING count() >= {MIN_REQUESTS}""",
+    },
+    {
+        "name": "Foliolum - API slow",
+        "severity": "warning",
+        "alert_type": "TRACES_BASED_ALERT",
+        "target": 2,
+        "eval_window": "15m0s",
+        "frequency": "5m0s",
+        "intent": f"p95 API latency above 2 seconds (at least {MIN_REQUESTS} requests)",
+        "description": (
+            "The 95th-percentile foliolum-api request took over two seconds across fifteen minutes. "
+            f"Runbook: {API_RUNBOOK}; docker stats --no-stream foliolum-db foliolum-api. Proofreading "
+            "calls the AI relay, so a slow relay shows up here too."
+        ),
+        "query": f"""SELECT {TS}, toFloat64(quantile(0.95)(duration_nano) / 1000000000) AS value
+{REQUESTS}
+  AND attributes_string['http.route'] NOT LIKE '/api/proofread%'
+GROUP BY ts
+HAVING count() >= {MIN_REQUESTS}""",
     },
 ]

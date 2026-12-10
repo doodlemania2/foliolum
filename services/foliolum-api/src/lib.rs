@@ -4,6 +4,7 @@ pub mod auth;
 pub mod pg;
 pub mod proofread;
 pub mod store;
+pub mod telemetry;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
