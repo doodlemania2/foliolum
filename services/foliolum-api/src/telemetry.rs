@@ -24,10 +24,7 @@ pub fn enabled(endpoint: Option<&str>) -> bool {
 
 fn resource() -> Resource {
     let env = std::env::var("DEPLOYMENT_ENVIRONMENT").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "production".into());
-    Resource::builder()
-        .with_service_name("foliolum-api")
-        .with_attributes([KeyValue::new("deployment.environment", env)])
-        .build()
+    Resource::builder().with_service_name("foliolum-api").with_attributes([KeyValue::new("deployment.environment", env)]).build()
 }
 
 /// Set up logging first, with OTel layered on when configured.
@@ -66,9 +63,18 @@ pub fn init_with(endpoint: Option<&str>) -> Telemetry {
 type Providers = (SdkTracerProvider, SdkMeterProvider, SdkLoggerProvider);
 
 fn build(endpoint: &str) -> Result<Providers, Box<dyn std::error::Error>> {
-    let tp = SdkTracerProvider::builder().with_resource(resource()).with_batch_exporter(SpanExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/traces")).build()?).build();
-    let mp = SdkMeterProvider::builder().with_resource(resource()).with_periodic_exporter(MetricExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/metrics")).build()?).build();
-    let lp = SdkLoggerProvider::builder().with_resource(resource()).with_batch_exporter(LogExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/logs")).build()?).build();
+    let tp = SdkTracerProvider::builder()
+        .with_resource(resource())
+        .with_batch_exporter(SpanExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/traces")).build()?)
+        .build();
+    let mp = SdkMeterProvider::builder()
+        .with_resource(resource())
+        .with_periodic_exporter(MetricExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/metrics")).build()?)
+        .build();
+    let lp = SdkLoggerProvider::builder()
+        .with_resource(resource())
+        .with_batch_exporter(LogExporter::builder().with_http().with_endpoint(format!("{endpoint}/v1/logs")).build()?)
+        .build();
     Ok((tp, mp, lp))
 }
 
