@@ -48,7 +48,8 @@ async fn ask_raw(status: u16, body: String) -> (Result<String, AiError>, String)
     let (url, rx) = serve(status, body);
     let relay = Relay::new(&url, "s3cret-key", "the-model");
     let out = relay.complete("be brief", "hello there").await;
-    (out, rx.recv().unwrap())
+    // A client that never connects must fail the assertion, not hang the test (a mutant that skips the call).
+    (out, rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or_default())
 }
 
 fn choice(content: &str, reasoning: Option<&str>, finish: &str) -> Value {
@@ -111,9 +112,7 @@ async fn an_answer_that_is_not_json_is_bad() {
 
 #[tokio::test]
 async fn a_relay_that_is_not_there_is_unavailable() {
-    let url = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", l.local_addr().unwrap())
-    };
-    assert_eq!(Relay::new(&url, "k", "m").complete("s", "u").await, Err(AiError::Unavailable));
+    // Port 1 is never listening, so the connection is refused at once.
+    let url = "http://127.0.0.1:1";
+    assert_eq!(Relay::new(url, "k", "m").complete("s", "u").await, Err(AiError::Unavailable));
 }

@@ -166,6 +166,13 @@ async fn the_template_body_limit_stops_a_request_just_over_8_mib_of_base64() {
     let (s, e) = send(&r, "POST", &format!("/api/parishes/{pid}/templates"), Some(&who("a")), Some(body)).await;
     assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(e, Value::Null, "refused by the body limit, before the handler");
+    // Between the 8 MiB document and the body limit: the layer lets it through and the handler refuses it
+    // as too big (8.4 MB decoded). This tells `64 * 1024` from `64 + 1024` in the limit.
+    let doc = "A".repeat(11_200_000);
+    let body = json!({"name": "Big", "document": doc}).to_string();
+    let (s, e) = send(&r, "POST", &format!("/api/parishes/{pid}/templates"), Some(&who("a")), Some(body)).await;
+    assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(e["error"].as_str().is_some_and(|m| m.contains("8 MB")), "refused by the handler, not the layer: {e}");
 }
 
 #[tokio::test]
